@@ -392,7 +392,7 @@ void SimulatorWnd::onConfigClicked()
 {
     QDialog *dialog = new QDialog(this);
     dialog->setWindowTitle("Config");
-    dialog->resize(1000, 1000);
+    dialog->resize(800, 600);
 
     QVBoxLayout *mainLayout   = new QVBoxLayout(dialog);
 
@@ -627,7 +627,7 @@ void SimulatorWnd::onConfigClicked()
     inputFilesGroup->setLayout(rightFilesGroup);
 
     // Set default paths
-    currentPath->setText("/home/filip/Projects/Master/Params/current_lp.csv");
+    currentPath->setText("/home/filip/Projects/Master/Params/current_mp.csv");
     polyPath->setText   ("/home/filip/Projects/Master/Params/ocv_poly_10.csv");
     ocvSocPath->setText ("/home/filip/Projects/Master/Params/ocv.csv");
     paramsPath->setText ("/home/filip/Projects/Master/Params/parameters.csv");
