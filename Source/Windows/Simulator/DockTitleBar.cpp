@@ -26,8 +26,8 @@ DockTitleBar::DockTitleBar(QDockWidget *aDock)
         b->setIconSize(QSize(12, 12));
         return b;
     };
-    maxBtn   = makeBtn(QStyle::SP_TitleBarMaxButton,   "Maximize");
-    floatBtn = makeBtn(QStyle::SP_TitleBarNormalButton, "Float / dock");
+    maxBtn   = makeBtn(QStyle::SP_TitleBarMaxButton,   "Full screen");
+    floatBtn = makeBtn(QStyle::SP_TitleBarNormalButton, "Detach / attach (detached dock can be moved and resized)");
     closeBtn = makeBtn(QStyle::SP_TitleBarCloseButton,  "Close");
 
     QHBoxLayout *layout = new QHBoxLayout(this);
@@ -114,12 +114,11 @@ void DockTitleBar::maximize()
 
     content = dock->widget();
 
-    placeholder = new QLabel("Maximized (Esc, restore button or close that window to return)");
+    placeholder = new QLabel("Shown in full screen (Esc to return)");
     static_cast<QLabel *>(placeholder.data())->setAlignment(Qt::AlignCenter);
     dock->setWidget(placeholder);
 
-    // Normal top level window: the window manager maximizes it properly on any
-    // monitor and it has the usual title bar buttons.
+    // Separate top level window shown full screen on the monitor the dock is on.
     maxWindow = new QWidget(nullptr, Qt::Window);
     maxWindow->setAttribute(Qt::WA_DeleteOnClose, false);
     maxWindow->setWindowTitle(dock->windowTitle());
@@ -132,7 +131,7 @@ void DockTitleBar::maximize()
     QRect start(QPoint(0, 0), screen->availableGeometry().size() * 0.8);
     start.moveCenter(screen->availableGeometry().center());
     maxWindow->setGeometry(start);
-    maxWindow->showMaximized();
+    maxWindow->showFullScreen();
     maxWindow->raise();
     maxWindow->activateWindow();
 
@@ -163,5 +162,5 @@ void DockTitleBar::updateIcons()
     const bool maximized = !maxWindow.isNull();
     maxBtn->setIcon(style()->standardIcon(maximized ? QStyle::SP_TitleBarNormalButton
                                                     : QStyle::SP_TitleBarMaxButton));
-    maxBtn->setToolTip(maximized ? "Restore" : "Maximize");
+    maxBtn->setToolTip(maximized ? "Exit full screen (Esc)" : "Full screen");
 }

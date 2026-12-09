@@ -8,10 +8,10 @@ class QDockWidget;
 class QLabel;
 class QToolButton;
 
-// Title bar for plot docks: title, maximize/restore, float and close buttons.
-// Maximize moves the dock content into a normal window that the window manager
-// maximizes; restore (same button, Esc, or closing that window) puts it back.
-// Double click on the title also toggles maximize.
+// Title bar for plot docks: title, full screen, detach/attach and close buttons.
+// Full screen moves the dock content into its own window shown full screen on
+// the dock's monitor; the same button or Esc puts it back. Double click on the
+// title also toggles full screen.
 class DockTitleBar : public QWidget
 {
     Q_OBJECT
@@ -40,7 +40,7 @@ private:
     QToolButton *floatBtn;
     QToolButton *closeBtn;
 
-    QPointer<QWidget> maxWindow;     // window holding the content while maximized
+    QPointer<QWidget> maxWindow;     // window holding the content while full screen
     QPointer<QWidget> content;       // the dock's widget (plot)
     QPointer<QWidget> placeholder;   // shown in the dock meanwhile
 };
