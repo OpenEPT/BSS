@@ -26,7 +26,7 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     plot->setInteraction(QCP::iRangeDrag, true);
     plot->setInteraction(QCP::iRangeZoom, true);
 
-    // ── Dugmad ────────────────────────────────────────────────────────────
+    // ── Buttons ────────────────────────────────────────────────────────────
     zoomIn    = new QPushButton();
     zoomOut   = new QPushButton();
     zoomExpand= new QPushButton();
@@ -71,12 +71,12 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     plotLayout->setAlignment(Qt::AlignLeft);
     plotLayout->setSpacing(3);
 
-    // ── Naslov grafika ────────────────────────────────────────────────────
+    // ── Plot title ────────────────────────────────────────────────────
     plot->plotLayout()->insertRow(0);
     title = new QCPTextElement(plot, "NN", PLOT_TITLE_FONT);
     plot->plotLayout()->addElement(0, 0, title);
 
-    // ── Ose ───────────────────────────────────────────────────────────────
+    // ── Axes ───────────────────────────────────────────────────────────────
     QPen axisPen(Qt::black, PLOT_AXIS_WIDTH);
     QPen subTickPen(Qt::black, PLOT_AXIS_WIDTH - 1);
 
@@ -89,7 +89,7 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     plot->xAxis->setTickLength(PLOT_AXIS_TICK_LENGTH);
     plot->yAxis->setTickLength(PLOT_AXIS_TICK_LENGTH);
 
-    // Gornja i desna osa vidljive, bez labela
+    // Top and right axes visible, without labels
     plot->xAxis2->setVisible(true);
     plot->yAxis2->setVisible(true);
     plot->xAxis2->setBasePen(axisPen);
@@ -99,13 +99,13 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     plot->xAxis2->setTickLabels(false);
     plot->yAxis2->setTickLabels(false);
 
-    // ── Fontovi osa ───────────────────────────────────────────────────────
-    plot->xAxis->setTickLabelFont(PLOT_TICK_LABEL_FONT);   // brojevi: 0, 500...
+    // ── Axis fonts ───────────────────────────────────────────────────────
+    plot->xAxis->setTickLabelFont(PLOT_TICK_LABEL_FONT);   // numbers: 0, 500...
     plot->yAxis->setTickLabelFont(PLOT_TICK_LABEL_FONT);
-    plot->xAxis->setLabelFont(PLOT_AXIS_TITLE_FONT);       // naziv: [s], [V]
+    plot->xAxis->setLabelFont(PLOT_AXIS_TITLE_FONT);       // name: [s], [V]
     plot->yAxis->setLabelFont(PLOT_AXIS_TITLE_FONT);
 
-    // ── Legenda ───────────────────────────────────────────────────────────
+    // ── Legend ───────────────────────────────────────────────────────────
     plot->legend->setFont(LEGEND_FONT);
     plot->legend->setIconSize(LEGEND_ICON_SIZE, LEGEND_ICON_SIZE);
     plot->legend->setIconTextPadding(LEGEND_ICON_TEXT_PADDING);
@@ -113,7 +113,7 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     plot->legend->setBrush(QBrush(QColor(255, 255, 255, 220)));
     plot->legend->setFillOrder(QCPLegend::foRowsFirst);
 
-    // ── Pozicija legende — dole levo ──────────────────────────────────────────
+    // ── Legend position — bottom left ──────────────────────────────────────────
     plot->axisRect()->insetLayout()->setInsetAlignment(0, Qt::AlignBottom | Qt::AlignLeft);
 
     // ── Init flags ────────────────────────────────────────────────────────
@@ -305,7 +305,7 @@ void Plot::setGraphName(int graphIndex, QString name)
         plot->graph(graphIndex)->setName(name);
 }
 
-// ── Font setteri (runtime) ────────────────────────────────────────────────
+// ── Font setters (runtime) ────────────────────────────────────────────────
 
 void Plot::setAxisLabelFont(const QFont &font)
 {
@@ -429,7 +429,7 @@ void Plot::setGraphDataOnly(int graphIndex, QVector<double> data, QVector<double
 {
     if (graphIndex >= plot->graphCount()) return;
     plot->graph(graphIndex)->setData(keys, data, true);
-    // bez rescale, bez replot
+    // no rescale, no replot
 }
 
 void Plot::replotOnly()
@@ -571,7 +571,7 @@ void Plot::onSaveGraph()
 
     if (filePath.isEmpty()) return;
 
-    // Deblje ose za export
+    // Thicker axes for export
     QPen thickPen(Qt::black, PLOT_AXIS_WIDTH);
     QPen oldXBase = plot->xAxis->basePen();
     QPen oldYBase = plot->yAxis->basePen();
@@ -595,7 +595,7 @@ void Plot::onSaveGraph()
         plot->savePng(filePath, 1920, 1080, 1.0, -1);
     }
 
-    // Vrati originalne penove
+    // Restore the original pens
     plot->xAxis->setBasePen(oldXBase);
     plot->yAxis->setBasePen(oldYBase);
     plot->xAxis->setTickPen(oldXTick);

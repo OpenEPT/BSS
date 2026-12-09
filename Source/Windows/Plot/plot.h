@@ -12,28 +12,28 @@
 #define PLOT_AXIS_WIDTH             2
 #define PLOT_AXIS_TICK_LENGTH       3
 
-// ── Axis tick/label font (brojevi na osama: 0, 500, 1000...) ─────────────
+// ── Axis tick/label font (numbers on the axes: 0, 500, 1000...) ─────────────
 #define PLOT_TICK_LABEL_FONT_SIZE   14
 #define PLOT_TICK_LABEL_FONT_WEIGHT QFont::Normal
 #define PLOT_TICK_LABEL_FONT_FAMILY "Timew New Roman"
 #define PLOT_TICK_LABEL_FONT \
 QFont(PLOT_TICK_LABEL_FONT_FAMILY, PLOT_TICK_LABEL_FONT_SIZE, PLOT_TICK_LABEL_FONT_WEIGHT)
 
-// ── Axis label font (jedinice: [s], [V], [A]) ────────────────────────────
+// ── Axis label font (units: [s], [V], [A]) ────────────────────────────
 #define PLOT_AXIS_LABEL_FONT_SIZE   14
 #define PLOT_AXIS_LABEL_FONT_WEIGHT QFont::Normal
 #define PLOT_AXIS_LABEL_FONT_FAMILY "Timew New Roman"
 #define PLOT_AXIS_LABEL_FONT \
     QFont(PLOT_AXIS_LABEL_FONT_FAMILY, PLOT_AXIS_LABEL_FONT_SIZE, PLOT_AXIS_LABEL_FONT_WEIGHT)
 
-// ── Axis title font (naziv ose: Battery Current, SoC...) ─────────────────
+// ── Axis title font (axis name: Battery Current, SoC...) ─────────────────
 #define PLOT_AXIS_TITLE_FONT_SIZE   14
 #define PLOT_AXIS_TITLE_FONT_WEIGHT QFont::DemiBold
 #define PLOT_AXIS_TITLE_FONT_FAMILY "Timew New Roman"
 #define PLOT_AXIS_TITLE_FONT \
     QFont(PLOT_AXIS_TITLE_FONT_FAMILY, PLOT_AXIS_TITLE_FONT_SIZE, PLOT_AXIS_TITLE_FONT_WEIGHT)
 
-// ── Title font (naslov grafika) ───────────────────────────────────────────
+// ── Title font (plot title) ───────────────────────────────────────────
 #define PLOT_TITLE_FONT_SIZE        14
 #define PLOT_TITLE_FONT_WEIGHT      QFont::Bold
 #define PLOT_TITLE_FONT_FAMILY      "Timew New Roman"
@@ -94,11 +94,11 @@ public:
     QCPGraph*   getGraph(int index) { return plot->graph(index); }
     void setGraphDataOnly(int graphIndex, QVector<double> data, QVector<double> keys);
 
-    // ── Runtime font setteri ──────────────────────────────────────────────
-    void        setAxisLabelFont(const QFont &font);   // brojevi na osama
-    void        setAxisTitleFont(const QFont &font);   // naziv ose [s], [V]
-    void        setTitleFont(const QFont &font);       // naslov grafika
-    void        setLegendFont(const QFont &font);      // legenda
+    // ── Runtime font setters ──────────────────────────────────────────────
+    void        setAxisLabelFont(const QFont &font);   // numbers on the axes
+    void        setAxisTitleFont(const QFont &font);   // axis name [s], [V]
+    void        setTitleFont(const QFont &font);       // plot title
+    void        setLegendFont(const QFont &font);      // legend
 
 signals:
     void        sigScatterKeyAndName(QString name, double key);
