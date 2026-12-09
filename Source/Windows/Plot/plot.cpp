@@ -6,16 +6,23 @@
 
 #define BUTTONS_SIZE 30
 
+// Graphs with more points than this are decimated for drawing
+#define LOD_THRESHOLD   20000
+// Number of min/max buckets used for a decimated graph
+#define LOD_BUCKETS     2000
+
 Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLegend)
     : QWidget{parent}
 {
     this->setParent(parent);
+    setAutoFillBackground(true);
 
     // ── QCustomPlot ───────────────────────────────────────────────────────
     plot = new QCustomPlot();
     plot->setMinimumSize(mw, mh);
     plot->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     plot->setAntialiasedElements(QCP::aeAll);
+    plot->setPlottingHint(QCP::phFastPolylines, true);   // much faster for thick solid lines
 
     plot->addGraph();
     QPen defaultPen(QColor(40, 110, 255));
@@ -34,7 +41,6 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     moveGraph = new QPushButton();
     trackGraph= new QPushButton();
     saveGraph = new QPushButton();
-    fullScreenBtn = new QPushButton();
 
     auto setupBtn = [](QPushButton *btn, const QString &iconPath,
                        const QString &tip, int size = BUTTONS_SIZE) {
@@ -54,10 +60,6 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     setupBtn(moveGraph, ":/images/NewSet/moveGraph.png",     "Move graph");
     setupBtn(trackGraph,":/images/NewSet/tracking_graph.png","Enable graph tracking");
     setupBtn(saveGraph, ":/images/NewSet/save.png",          "Save graph as image");
-    fullScreenBtn->setIcon(style()->standardIcon(QStyle::SP_TitleBarMaxButton));
-    fullScreenBtn->setIconSize(QSize(15, 15));
-    fullScreenBtn->setToolTip("Full screen (Esc to exit)");
-    fullScreenBtn->setFixedSize(BUTTONS_SIZE, BUTTONS_SIZE);
 
     // ── Layout ────────────────────────────────────────────────────────────
     QVBoxLayout *buttonsLayout = new QVBoxLayout();
@@ -68,7 +70,6 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     buttonsLayout->addWidget(moveGraph);
     buttonsLayout->addWidget(trackGraph);
     buttonsLayout->addWidget(saveGraph);
-    buttonsLayout->addWidget(fullScreenBtn);
     buttonsLayout->setAlignment(Qt::AlignCenter);
 
     QHBoxLayout *plotLayout = new QHBoxLayout(this);
@@ -144,15 +145,101 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     connect(moveGraph, SIGNAL(pressed()), this, SLOT(onMoveGraph()));
     connect(trackGraph,SIGNAL(pressed()), this, SLOT(onTrackGraph()));
     connect(saveGraph, SIGNAL(pressed()), this, SLOT(onSaveGraph()));
-    connect(fullScreenBtn, &QPushButton::clicked, this, &Plot::onFullScreen);
 
-    QShortcut *escShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
-    escShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(escShortcut, &QShortcut::activated, this, [this]() {
-        if (isFullScreenMode) exitFullScreen();
-    });
+    connect(plot->xAxis, SIGNAL(rangeChanged(QCPRange)), this, SLOT(onXRangeChanged(QCPRange)));
 
     setButtonStyle();
+}
+
+// ── Level of detail ───────────────────────────────────────────────────────
+// Drawing millions of points on every replot (resize, docking, zoom) is slow.
+// For big graphs the full data is kept in lodFull and the graph only gets the
+// min and max point of each bucket, which looks identical at screen resolution.
+
+void Plot::fillLod(QCPGraph *g, QCPGraphDataContainer::const_iterator begin,
+                   QCPGraphDataContainer::const_iterator end)
+{
+    QVector<QCPGraphData> out;
+    const int count = int(end - begin);
+    if (count <= LOD_THRESHOLD) {
+        out.reserve(count);
+        for (auto it = begin; it != end; ++it) out.append(*it);
+    } else {
+        const int step = (count + LOD_BUCKETS - 1) / LOD_BUCKETS;
+        out.reserve(2 * LOD_BUCKETS + 2);
+        for (auto bStart = begin; bStart < end; bStart += qMin(step, int(end - bStart))) {
+            auto bEnd = bStart + qMin(step, int(end - bStart));
+            auto minIt = bStart, maxIt = bStart;
+            for (auto it = bStart; it != bEnd; ++it) {
+                if (it->value < minIt->value) minIt = it;
+                if (it->value > maxIt->value) maxIt = it;
+            }
+            if (bStart != minIt && bStart != maxIt) out.append(*bStart);   // keep first key of bucket
+            if (minIt < maxIt) { out.append(*minIt); out.append(*maxIt); }
+            else if (maxIt < minIt) { out.append(*maxIt); out.append(*minIt); }
+            else out.append(*minIt);
+        }
+        if (out.last().key != (end - 1)->key) out.append(*(end - 1));     // keep last point
+    }
+    g->data()->set(out, true);
+}
+
+void Plot::setGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values)
+{
+    const int n = qMin(keys.size(), values.size());
+    if (n <= LOD_THRESHOLD) {
+        lodFull.remove(g);
+        g->setData(keys, values, true);
+        return;
+    }
+    QVector<QCPGraphData> v(n);
+    for (int i = 0; i < n; i++) { v[i].key = keys[i]; v[i].value = values[i]; }
+    auto full = QSharedPointer<QCPGraphDataContainer>::create();
+    full->set(v, true);
+    lodFull[g] = full;
+    const QCPRange r = plot->xAxis->range();
+    fillLod(g, full->findBegin(r.lower), full->findEnd(r.upper));
+}
+
+void Plot::appendGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values)
+{
+    if (!lodFull.contains(g)) {
+        g->addData(keys, values, true);
+        if (g->dataCount() <= LOD_THRESHOLD) return;
+        auto full = QSharedPointer<QCPGraphDataContainer>::create();
+        full->set(*g->data());
+        lodFull[g] = full;
+    } else {
+        const int n = qMin(keys.size(), values.size());
+        QVector<QCPGraphData> v(n);
+        for (int i = 0; i < n; i++) { v[i].key = keys[i]; v[i].value = values[i]; }
+        lodFull[g]->add(v, true);
+    }
+    const QCPRange r = plot->xAxis->range();
+    fillLod(g, lodFull[g]->findBegin(r.lower), lodFull[g]->findEnd(r.upper));
+}
+
+// Called before rescaling: the decimated copy must cover the whole data so the
+// axes rescale to the full extent, not only to the currently visible part.
+void Plot::lodShowFullRange()
+{
+    lodUpdating = true;
+    for (auto it = lodFull.begin(); it != lodFull.end(); ++it)
+        fillLod(it.key(), it.value()->constBegin(), it.value()->constEnd());
+}
+
+void Plot::lodRescaleDone()
+{
+    lodUpdating = false;
+    onXRangeChanged(plot->xAxis->range());
+}
+
+void Plot::onXRangeChanged(const QCPRange &range)
+{
+    if (lodUpdating) return;
+    for (auto it = lodFull.begin(); it != lodFull.end(); ++it)
+        if (plot->hasPlottable(it.key()))
+            fillLod(it.key(), it.value()->findBegin(range.lower), it.value()->findEnd(range.upper));
 }
 
 // ── Scatter ───────────────────────────────────────────────────────────────
@@ -215,7 +302,9 @@ void Plot::scatterAddDataWithName(double /*value*/, double keys, QString name)
     lbl->setFont(QFont("Times", 14));
     lbl->setColor(Qt::red);
     textData.push_back(lbl);
+    lodShowFullRange();
     plot->yAxis->rescale(true);
+    lodRescaleDone();
     plot->replot();
 }
 
@@ -233,7 +322,9 @@ void Plot::scatterReplotDataWithName()
         lbl->setFont(*scatterFont);
         lbl->setColor(Qt::red);
         textData.push_back(lbl);
+        lodShowFullRange();
         plot->yAxis->rescale(true);
+        lodRescaleDone();
         plot->replot();
         epDataKey.removeAt(i);
         epDataName.removeAt(i);
@@ -247,8 +338,10 @@ void Plot::setData(QVector<double> data, QVector<double> keys)
     xData = keys;
     yData = data;
     if (replotActive) {
-        plot->graph(0)->setData(xData, yData, true);
+        setGraphLod(plot->graph(0), xData, yData);
+        lodShowFullRange();
         plot->rescaleAxes(true);
+        lodRescaleDone();
         plot->replot();
     }
 }
@@ -264,9 +357,11 @@ void Plot::appendData(QVector<double> data, QVector<double> keys)
         plotYData.remove(0, data.size());
     }
     if (replotActive) {
-        plot->graph(0)->setData(plotXData, plotYData, true);
+        setGraphLod(plot->graph(0), plotXData, plotYData);
+        lodShowFullRange();
         plot->yAxis->rescale(true);
         plot->xAxis->rescale(true);
+        lodRescaleDone();
         plot->replot();
         scatterReplotDataWithName();
     }
@@ -277,7 +372,7 @@ void Plot::setSecondGraphData(QVector<double> data, QVector<double> keys)
     if (plot->graphCount() < 2) return;
     xData2 = keys;
     yData2 = data;
-    plot->graph(1)->setData(keys, data, true);
+    setGraphLod(plot->graph(1), keys, data);
 }
 
 void Plot::appendData2(QVector<double> data, QVector<double> keys)
@@ -285,17 +380,21 @@ void Plot::appendData2(QVector<double> data, QVector<double> keys)
     if (plot->graphCount() < 2) return;
     xData2.append(keys);
     yData2.append(data);
-    plot->graph(1)->addData(keys, data);
+    appendGraphLod(plot->graph(1), keys, data);
+    lodShowFullRange();
     plot->yAxis->rescale(true);
     plot->xAxis->rescale(true);
+    lodRescaleDone();
     plot->replot();
 }
 
 void Plot::setGraphData(int graphIndex, QVector<double> data, QVector<double> keys)
 {
     if (graphIndex >= plot->graphCount()) return;
-    plot->graph(graphIndex)->setData(keys, data, true);
+    setGraphLod(plot->graph(graphIndex), keys, data);
+    lodShowFullRange();
     plot->rescaleAxes(true);
+    lodRescaleDone();
     plot->replot();
 }
 
@@ -433,26 +532,31 @@ void Plot::enableLegend(bool enable)
 void Plot::replotAll()
 {
     if (!xData.isEmpty())
-        plot->graph(0)->setData(xData, yData, true);
+        setGraphLod(plot->graph(0), xData, yData);
+    lodShowFullRange();
     plot->rescaleAxes(true);
+    lodRescaleDone();
     plot->replot();
 }
 
 void Plot::setGraphDataOnly(int graphIndex, QVector<double> data, QVector<double> keys)
 {
     if (graphIndex >= plot->graphCount()) return;
-    plot->graph(graphIndex)->setData(keys, data, true);
+    setGraphLod(plot->graph(graphIndex), keys, data);
     // no rescale, no replot
 }
 
 void Plot::replotOnly()
 {
+    lodShowFullRange();
     plot->rescaleAxes(true);
+    lodRescaleDone();
     plot->replot();
 }
 
 void Plot::clearAllGraphs()
 {
+    lodFull.clear();
     while (plot->graphCount() > 0)
         plot->removeGraph(0);
 
@@ -468,8 +572,12 @@ void Plot::clearAllGraphs()
 
 void Plot::clear()
 {
-    if (plot->graphCount() > 0)
+    if (plot->graphCount() > 0) {
+        lodFull.remove(plot->graph(0));
         plot->graph(0)->data()->clear();
+    }
+    if (plot->graphCount() > 1)
+        lodFull.remove(plot->graph(1));
 
     if (plot2Enabled && plot->graphCount() > 1) {
         plot->graph(1)->data()->clear();
@@ -516,10 +624,12 @@ void Plot::onZoomOut()
 
 void Plot::onZoomExpand()
 {
-    plot->graph(0)->setData(xData, yData, true);
+    setGraphLod(plot->graph(0), xData, yData);
     plot->setInteraction(QCP::iRangeDrag, false);
     plot->setInteraction(QCP::iRangeZoom, false);
+    lodShowFullRange();
     plot->rescaleAxes(true);
+    lodRescaleDone();
     plot->setSelectionRectMode(QCP::srmZoom);
     plot->replot();
     setButtonStyle();
@@ -614,64 +724,4 @@ void Plot::onSaveGraph()
     plot->xAxis->setTickPen(oldXTick);
     plot->yAxis->setTickPen(oldYTick);
     plot->replot();
-}
-
-// ── Full screen ───────────────────────────────────────────────────────────
-void Plot::onFullScreen()
-{
-    if (isFullScreenMode) exitFullScreen();
-    else                  enterFullScreen();
-}
-
-void Plot::enterFullScreen()
-{
-    fsParent = parentWidget();
-
-    if (fsParent) {
-        // Keep the place in the dock/layout with a placeholder
-        QLabel *placeholder = new QLabel("Shown in full screen (Esc to exit)", fsParent);
-        placeholder->setAlignment(Qt::AlignCenter);
-        fsPlaceholder = placeholder;
-
-        if (QDockWidget *dock = qobject_cast<QDockWidget *>(fsParent.data())) {
-            dock->setWidget(placeholder);
-        } else if (fsParent->layout()) {
-            fsParent->layout()->replaceWidget(this, placeholder);
-        }
-        setParent(nullptr);
-    }
-
-    setWindowFlags(Qt::Window);
-    setWindowTitle(title ? title->text() : QString("Plot"));
-    showFullScreen();
-    activateWindow();
-    setFocus();
-
-    isFullScreenMode = true;
-    fullScreenBtn->setIcon(style()->standardIcon(QStyle::SP_TitleBarNormalButton));
-    fullScreenBtn->setToolTip("Exit full screen (Esc)");
-}
-
-void Plot::exitFullScreen()
-{
-    hide();
-    setWindowFlags(Qt::Widget);
-
-    if (fsParent) {
-        if (QDockWidget *dock = qobject_cast<QDockWidget *>(fsParent.data())) {
-            dock->setWidget(this);
-        } else {
-            setParent(fsParent);
-            if (fsParent->layout() && fsPlaceholder)
-                fsParent->layout()->replaceWidget(fsPlaceholder, this);
-        }
-    }
-    if (fsPlaceholder)
-        fsPlaceholder->deleteLater();
-    fsPlaceholder = nullptr;
-    show();
-
-    isFullScreenMode = false;
-    fullScreenBtn->setIcon(style()->standardIcon(QStyle::SP_TitleBarMaxButton));
-    fullScreenBtn->setToolTip("Full screen (Esc to exit)");
 }

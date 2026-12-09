@@ -7,6 +7,7 @@
  */
 
 #include "SimulatorWindow.h"
+#include "DockTitleBar.h"
 
 #include <QtWidgets>
 #include <QtConcurrent>
@@ -343,6 +344,7 @@ QDockWidget *SimulatorWnd::createDock(const QString &title, QWidget *content)
 {
     QDockWidget *dock = new QDockWidget(title, this);
     dock->setWidget(content);
+    dock->setTitleBarWidget(new DockTitleBar(dock));
     return dock;
 }
 

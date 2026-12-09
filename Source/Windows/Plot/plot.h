@@ -5,7 +5,6 @@
 #include <QFont>
 #include <QPushButton>
 #include <QPair>
-#include <QPointer>
 #include "Chart/qcustomplot.h"
 
 // ── Line widths ───────────────────────────────────────────────────────────
@@ -112,7 +111,7 @@ private slots:
     void        onMoveGraph();
     void        onTrackGraph();
     void        onSaveGraph();
-    void        onFullScreen();
+    void        onXRangeChanged(const QCPRange &range);
 
 private:
     QCustomPlot     *plot;
@@ -124,15 +123,6 @@ private:
     QPushButton     *moveGraph;
     QPushButton     *trackGraph;
     QPushButton     *saveGraph;
-    QPushButton     *fullScreenBtn;
-
-    // Full screen: the Plot is taken out of its dock/layout, shown as its own
-    // full-screen window and put back on exit (button again or Esc)
-    bool                 isFullScreenMode = false;
-    QPointer<QWidget>    fsParent;
-    QPointer<QWidget>    fsPlaceholder;
-    void        enterFullScreen();
-    void        exitFullScreen();
 
     QFont           *scatterFont;
     QCPTextElement  *title;
@@ -153,6 +143,17 @@ private:
     bool        scatterGraphAdded;
 
     void        setButtonStyle();
+
+    // Level of detail: graphs with many points keep the full data here and
+    // the graph itself only holds a min/max decimated copy of the visible range.
+    QHash<QCPGraph *, QSharedPointer<QCPGraphDataContainer>> lodFull;
+    bool        lodUpdating = false;
+    void        setGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values);
+    void        appendGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values);
+    void        fillLod(QCPGraph *g, QCPGraphDataContainer::const_iterator begin,
+                        QCPGraphDataContainer::const_iterator end);
+    void        lodShowFullRange();
+    void        lodRescaleDone();
 };
 
 #endif // PLOT_H
