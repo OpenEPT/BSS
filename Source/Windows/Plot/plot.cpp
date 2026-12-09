@@ -34,6 +34,7 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     moveGraph = new QPushButton();
     trackGraph= new QPushButton();
     saveGraph = new QPushButton();
+    fullScreenBtn = new QPushButton();
 
     auto setupBtn = [](QPushButton *btn, const QString &iconPath,
                        const QString &tip, int size = BUTTONS_SIZE) {
@@ -53,6 +54,10 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     setupBtn(moveGraph, ":/images/NewSet/moveGraph.png",     "Move graph");
     setupBtn(trackGraph,":/images/NewSet/tracking_graph.png","Enable graph tracking");
     setupBtn(saveGraph, ":/images/NewSet/save.png",          "Save graph as image");
+    fullScreenBtn->setIcon(style()->standardIcon(QStyle::SP_TitleBarMaxButton));
+    fullScreenBtn->setIconSize(QSize(15, 15));
+    fullScreenBtn->setToolTip("Full screen (Esc to exit)");
+    fullScreenBtn->setFixedSize(BUTTONS_SIZE, BUTTONS_SIZE);
 
     // ── Layout ────────────────────────────────────────────────────────────
     QVBoxLayout *buttonsLayout = new QVBoxLayout();
@@ -63,6 +68,7 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     buttonsLayout->addWidget(moveGraph);
     buttonsLayout->addWidget(trackGraph);
     buttonsLayout->addWidget(saveGraph);
+    buttonsLayout->addWidget(fullScreenBtn);
     buttonsLayout->setAlignment(Qt::AlignCenter);
 
     QHBoxLayout *plotLayout = new QHBoxLayout(this);
@@ -138,6 +144,13 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     connect(moveGraph, SIGNAL(pressed()), this, SLOT(onMoveGraph()));
     connect(trackGraph,SIGNAL(pressed()), this, SLOT(onTrackGraph()));
     connect(saveGraph, SIGNAL(pressed()), this, SLOT(onSaveGraph()));
+    connect(fullScreenBtn, &QPushButton::clicked, this, &Plot::onFullScreen);
+
+    QShortcut *escShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    escShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escShortcut, &QShortcut::activated, this, [this]() {
+        if (isFullScreenMode) exitFullScreen();
+    });
 
     setButtonStyle();
 }
@@ -601,4 +614,64 @@ void Plot::onSaveGraph()
     plot->xAxis->setTickPen(oldXTick);
     plot->yAxis->setTickPen(oldYTick);
     plot->replot();
+}
+
+// ── Full screen ───────────────────────────────────────────────────────────
+void Plot::onFullScreen()
+{
+    if (isFullScreenMode) exitFullScreen();
+    else                  enterFullScreen();
+}
+
+void Plot::enterFullScreen()
+{
+    fsParent = parentWidget();
+
+    if (fsParent) {
+        // Keep the place in the dock/layout with a placeholder
+        QLabel *placeholder = new QLabel("Shown in full screen (Esc to exit)", fsParent);
+        placeholder->setAlignment(Qt::AlignCenter);
+        fsPlaceholder = placeholder;
+
+        if (QDockWidget *dock = qobject_cast<QDockWidget *>(fsParent.data())) {
+            dock->setWidget(placeholder);
+        } else if (fsParent->layout()) {
+            fsParent->layout()->replaceWidget(this, placeholder);
+        }
+        setParent(nullptr);
+    }
+
+    setWindowFlags(Qt::Window);
+    setWindowTitle(title ? title->text() : QString("Plot"));
+    showFullScreen();
+    activateWindow();
+    setFocus();
+
+    isFullScreenMode = true;
+    fullScreenBtn->setIcon(style()->standardIcon(QStyle::SP_TitleBarNormalButton));
+    fullScreenBtn->setToolTip("Exit full screen (Esc)");
+}
+
+void Plot::exitFullScreen()
+{
+    hide();
+    setWindowFlags(Qt::Widget);
+
+    if (fsParent) {
+        if (QDockWidget *dock = qobject_cast<QDockWidget *>(fsParent.data())) {
+            dock->setWidget(this);
+        } else {
+            setParent(fsParent);
+            if (fsParent->layout() && fsPlaceholder)
+                fsParent->layout()->replaceWidget(fsPlaceholder, this);
+        }
+    }
+    if (fsPlaceholder)
+        fsPlaceholder->deleteLater();
+    fsPlaceholder = nullptr;
+    show();
+
+    isFullScreenMode = false;
+    fullScreenBtn->setIcon(style()->standardIcon(QStyle::SP_TitleBarMaxButton));
+    fullScreenBtn->setToolTip("Full screen (Esc to exit)");
 }

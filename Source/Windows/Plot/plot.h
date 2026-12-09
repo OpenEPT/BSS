@@ -5,6 +5,7 @@
 #include <QFont>
 #include <QPushButton>
 #include <QPair>
+#include <QPointer>
 #include "Chart/qcustomplot.h"
 
 // ── Line widths ───────────────────────────────────────────────────────────
@@ -111,6 +112,7 @@ private slots:
     void        onMoveGraph();
     void        onTrackGraph();
     void        onSaveGraph();
+    void        onFullScreen();
 
 private:
     QCustomPlot     *plot;
@@ -122,6 +124,15 @@ private:
     QPushButton     *moveGraph;
     QPushButton     *trackGraph;
     QPushButton     *saveGraph;
+    QPushButton     *fullScreenBtn;
+
+    // Full screen: the Plot is taken out of its dock/layout, shown as its own
+    // full-screen window and put back on exit (button again or Esc)
+    bool                 isFullScreenMode = false;
+    QPointer<QWidget>    fsParent;
+    QPointer<QWidget>    fsPlaceholder;
+    void        enterFullScreen();
+    void        exitFullScreen();
 
     QFont           *scatterFont;
     QCPTextElement  *title;
