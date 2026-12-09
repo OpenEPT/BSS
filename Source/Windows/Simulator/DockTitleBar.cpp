@@ -124,6 +124,26 @@ void DockTitleBar::maximize()
     maxWindow->setWindowTitle(dock->windowTitle());
     QVBoxLayout *l = new QVBoxLayout(maxWindow);
     l->setContentsMargins(0, 0, 0, 0);
+    l->setSpacing(0);
+
+    // Bar on top with the title and a visible way out of full screen
+    QWidget *bar = new QWidget(maxWindow);
+    bar->setObjectName("fullScreenBar");
+    bar->setStyleSheet("#fullScreenBar { border-bottom: 1px solid palette(mid); }");
+    bar->setAttribute(Qt::WA_StyledBackground);
+    QHBoxLayout *barLayout = new QHBoxLayout(bar);
+    barLayout->setContentsMargins(8, 2, 4, 2);
+    barLayout->addWidget(new QLabel(dock->windowTitle(), bar), 1);
+    QToolButton *exitBtn = new QToolButton(bar);
+    exitBtn->setIcon(style()->standardIcon(QStyle::SP_TitleBarNormalButton));
+    exitBtn->setText("Exit full screen (Esc)");
+    exitBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    exitBtn->setAutoRaise(true);
+    exitBtn->setFocusPolicy(Qt::NoFocus);
+    connect(exitBtn, &QToolButton::clicked, this, &DockTitleBar::restore);
+    barLayout->addWidget(exitBtn);
+    l->addWidget(bar);
+
     l->addWidget(content);
     content->show();
     maxWindow->installEventFilter(this);
