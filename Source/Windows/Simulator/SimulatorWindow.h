@@ -17,7 +17,7 @@ class QToolButton;
 class QDockWidget;
 class QLabel;
 class QProgressBar;
-class QTextEdit;
+class LogConsole;
 class QTableWidget;
 class QTimer;
 class QDialog;
@@ -184,7 +184,7 @@ private:
     QDockWidget *socDock;
     QDockWidget *logDock;
 
-    QTextEdit *logConsole;
+    LogConsole *logConsole;
     QDockWidget *outputDock = nullptr;
 
     // ── Status bar ───────────────────────────────────────────────────────────

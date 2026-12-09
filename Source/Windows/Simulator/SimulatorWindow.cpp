@@ -8,6 +8,7 @@
 
 #include "SimulatorWindow.h"
 #include "DockTitleBar.h"
+#include "LogConsole.h"
 
 #include <QtWidgets>
 #include <QtConcurrent>
@@ -20,8 +21,6 @@
  ******************************************************************************/
 namespace {
 
-QTextEdit *g_logConsole = nullptr;   // Target of logHandler()
-
 // ── Paths ────────────────────────────────────────────────────────────────────
 const QString PROJECT_DIR = "/home/filip/Projects/Master";
 const QString ICON_DIR    = PROJECT_DIR + "/GUI/Documentation/img";
@@ -33,6 +32,7 @@ const QString OUTPUT_DIR  = PARAMS_DIR + "/outputs";   // <date_time>_<current n
 // ── UI constants ─────────────────────────────────────────────────────────────
 constexpr int PLOT_MIN_HEIGHT      = 150;
 constexpr int TOOL_BUTTON_SIZE     = 30;
+constexpr int TOOL_TEXT_BUTTON_WIDTH = 80;
 constexpr int TABLE_ROW_HEIGHT     = 28;
 constexpr int LED_BLINK_PERIOD_MS  = 500;
 constexpr int ONLINE_TIMER_1X_MS   = 10;
@@ -168,25 +168,6 @@ ledColor_e ledColorOf(simulationState_e state)
     }
 }
 
-/* Message handler for qDebug/qWarning/qCritical -> log console dock.
- * Installed with qInstallMessageHandler() in the SimulatorWnd constructor. */
-void logHandler(QtMsgType type, const QMessageLogContext &, const QString &msg)
-{
-    if (!g_logConsole) return;
-
-    QString prefix;
-    switch (type) {
-    case QtDebugMsg:    prefix = "[DEBUG] "; break;
-    case QtWarningMsg:  prefix = "[WARN]  "; break;
-    case QtCriticalMsg: prefix = "[ERROR] "; break;
-    default: break;
-    }
-
-    // Queued: may be called from the offline worker threads
-    QMetaObject::invokeMethod(g_logConsole, "append", Qt::QueuedConnection,
-                              Q_ARG(QString, prefix + msg));
-}
-
 // ── Algo configuration table ─────────────────────────────────────────────────
 void appendAlgoTableRow(QTableWidget *table, const algoTableRow_t &row)
 {
@@ -300,11 +281,17 @@ void SimulatorWnd::createToolBar()
     QToolBar *toolBar = new QToolBar(this);
     toolBar->setMovable(false);
     toolBar->setFloatable(false);
+    toolBar->setStyleSheet("QToolBar { spacing: 4px; padding: 3px 6px; }");
 
-    playBtn    = new QPushButton("Play");
-    stopBtn    = new QPushButton("Stop");
-    pauseBtn   = new QPushButton("Pause");
-    speedUpBtn = new QPushButton("1x");
+    playBtn    = new QPushButton(style()->standardIcon(QStyle::SP_MediaPlay),        "Play");
+    stopBtn    = new QPushButton(style()->standardIcon(QStyle::SP_MediaStop),        "Stop");
+    pauseBtn   = new QPushButton(style()->standardIcon(QStyle::SP_MediaPause),       "Pause");
+    speedUpBtn = new QPushButton(style()->standardIcon(QStyle::SP_MediaSeekForward), "1x");
+    for (QPushButton *btn : { playBtn, stopBtn, pauseBtn, speedUpBtn }) {
+        btn->setMinimumWidth(TOOL_TEXT_BUTTON_WIDTH);
+        btn->setFixedHeight(TOOL_BUTTON_SIZE);
+        btn->setIconSize(QSize(16, 16));
+    }
 
     auto createToolButton = [this](const QString &iconFile) {
         QToolButton *btn = new QToolButton(this);
@@ -323,6 +310,7 @@ void SimulatorWnd::createToolBar()
     toolBar->addWidget(stopBtn);
     toolBar->addWidget(pauseBtn);
     toolBar->addWidget(speedUpBtn);
+    toolBar->addSeparator();
     toolBar->addWidget(configBtn);
     toolBar->addWidget(simulationSettingsBtn);
     toolBar->addWidget(logInfoBtn);
@@ -358,12 +346,8 @@ void SimulatorWnd::createPlotsAndDocks()
     socPlot             = createPlot("Battery SoC",      "[%]");
 
     // Log console
-    logConsole = new QTextEdit(this);
-    logConsole->setReadOnly(true);
-    logConsole->setMaximumHeight(150);
-    logConsole->setStyleSheet("background-color: #1e1e1e; color: #d4d4d4; font-family: monospace;");
-    g_logConsole = logConsole;
-    qInstallMessageHandler(logHandler);
+    logConsole = new LogConsole(this);
+    logConsole->installMessageHandler();
 
     // Docks
     currentBatteryDock  = createDock("Battery Current",  currentBatteryPlot);

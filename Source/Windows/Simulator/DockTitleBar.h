@@ -43,6 +43,7 @@ private:
     QPointer<QWidget> maxWindow;     // window holding the content while full screen
     QPointer<QWidget> content;       // the dock's widget (plot)
     QPointer<QWidget> placeholder;   // shown in the dock meanwhile
+    int               savedMaxHeight = QWIDGETSIZE_MAX;
 };
 
 #endif // DOCKTITLEBAR_H

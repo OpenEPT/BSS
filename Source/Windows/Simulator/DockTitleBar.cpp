@@ -16,6 +16,11 @@ DockTitleBar::DockTitleBar(QDockWidget *aDock)
 {
     titleLabel = new QLabel(dock->windowTitle(), this);
 
+    setObjectName("dockTitleBar");
+    setAttribute(Qt::WA_StyledBackground);
+    setStyleSheet("#dockTitleBar { background-color: palette(button);"
+                  " border-bottom: 1px solid palette(mid); }");
+
     auto makeBtn = [this](QStyle::StandardPixmap icon, const QString &tip) {
         QToolButton *b = new QToolButton(this);
         b->setIcon(style()->standardIcon(icon));
@@ -61,12 +66,12 @@ DockTitleBar::~DockTitleBar()
 
 QSize DockTitleBar::sizeHint() const
 {
-    return QSize(QWidget::sizeHint().width(), 22);
+    return QSize(QWidget::sizeHint().width(), 24);
 }
 
 QSize DockTitleBar::minimumSizeHint() const
 {
-    return QSize(QWidget::minimumSizeHint().width(), 22);
+    return QSize(QWidget::minimumSizeHint().width(), 24);
 }
 
 void DockTitleBar::mouseDoubleClickEvent(QMouseEvent *event)
@@ -113,6 +118,8 @@ void DockTitleBar::maximize()
     if (!screen) screen = QGuiApplication::primaryScreen();
 
     content = dock->widget();
+    savedMaxHeight = content->maximumHeight();      // e.g. log console is capped in the dock
+    content->setMaximumHeight(QWIDGETSIZE_MAX);
 
     placeholder = new QLabel("Shown in full screen (Esc to return)");
     static_cast<QLabel *>(placeholder.data())->setAlignment(Qt::AlignCenter);
@@ -167,6 +174,7 @@ void DockTitleBar::restore()
     win->removeEventFilter(this);
 
     if (content) {
+        content->setMaximumHeight(savedMaxHeight);
         dock->setWidget(content);       // reparents the plot back into the dock
         content->show();
     }

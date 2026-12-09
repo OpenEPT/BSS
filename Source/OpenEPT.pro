@@ -50,6 +50,7 @@ SOURCES += \
     Windows/Plot/plot.cpp \
     Windows/Simulator/SimulatorWindow.cpp \
     Windows/Simulator/DockTitleBar.cpp \
+    Windows/Simulator/LogConsole.cpp \
     Windows/WSSelection/selectworkspace.cpp \
     AlgoLibrary/Core/CoulombCounter/coulomb_counter.c \
     AlgoLibrary/Core/Kalman/kalman.c \
@@ -103,6 +104,7 @@ HEADERS += \
     Windows/Plot/plot.h \
     Windows/Simulator/SimulatorWindow.h \
     Windows/Simulator/DockTitleBar.h \
+    Windows/Simulator/LogConsole.h \
     Windows/WSSelection/selectworkspace.h \
     AlgoLibrary/Core/CoulombCounter/coulomb_counter.h \
     AlgoLibrary/Core/Kalman/kalman.h \
