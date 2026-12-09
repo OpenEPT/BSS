@@ -2,11 +2,13 @@
 
 #include <QDockWidget>
 #include <QHBoxLayout>
+#include <QVBoxLayout>
 #include <QLabel>
 #include <QToolButton>
 #include <QStyle>
 #include <QScreen>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QGuiApplication>
 
 DockTitleBar::DockTitleBar(QDockWidget *aDock)
@@ -38,12 +40,23 @@ DockTitleBar::DockTitleBar(QDockWidget *aDock)
 
     connect(maxBtn,   &QToolButton::clicked, this, &DockTitleBar::toggleMaximized);
     connect(floatBtn, &QToolButton::clicked, this, [this]() {
-        if (maximized) toggleMaximized();
+        restore();
         dock->setFloating(!dock->isFloating());
     });
-    connect(closeBtn, &QToolButton::clicked, dock, &QDockWidget::close);
+    connect(closeBtn, &QToolButton::clicked, this, [this]() {
+        restore();
+        dock->close();
+    });
     connect(dock, &QDockWidget::windowTitleChanged, titleLabel, &QLabel::setText);
-    connect(dock, &QDockWidget::topLevelChanged, this, &DockTitleBar::onTopLevelChanged);
+}
+
+DockTitleBar::~DockTitleBar()
+{
+    // Dock is being destroyed while maximized: the content goes with the window
+    if (maxWindow) {
+        maxWindow->removeEventFilter(this);
+        maxWindow->deleteLater();
+    }
 }
 
 QSize DockTitleBar::sizeHint() const
@@ -66,43 +79,88 @@ void DockTitleBar::mouseDoubleClickEvent(QMouseEvent *event)
     QWidget::mouseDoubleClickEvent(event);
 }
 
+bool DockTitleBar::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == maxWindow) {
+        if (event->type() == QEvent::Close) {          // window's X -> back to the dock
+            event->ignore();
+            restore();
+            return true;
+        }
+        if (event->type() == QEvent::KeyPress &&
+            static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+            restore();
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 void DockTitleBar::toggleMaximized()
 {
-    changingState = true;
-    if (!maximized) {
-        wasFloating = dock->isFloating();
-        if (wasFloating)
-            savedGeometry = dock->geometry();
-        else
-            dock->setFloating(true);
+    if (maxWindow) restore();
+    else           maximize();
+}
 
-        QScreen *screen = dock->screen() ? dock->screen() : QGuiApplication::primaryScreen();
-        dock->setGeometry(screen->availableGeometry());
-        dock->raise();
-        dock->activateWindow();
-        maximized = true;
-    } else {
-        maximized = false;
-        if (wasFloating)
-            dock->setGeometry(savedGeometry);
-        else
-            dock->setFloating(false);
-    }
-    changingState = false;
+void DockTitleBar::maximize()
+{
+    if (maxWindow || !dock->widget()) return;
+
+    // Screen the dock is on now
+    const QPoint center = dock->mapToGlobal(dock->rect().center());
+    QScreen *screen = QGuiApplication::screenAt(center);
+    if (!screen) screen = dock->window()->screen();
+    if (!screen) screen = QGuiApplication::primaryScreen();
+
+    content = dock->widget();
+
+    placeholder = new QLabel("Maximized (Esc, restore button or close that window to return)");
+    static_cast<QLabel *>(placeholder.data())->setAlignment(Qt::AlignCenter);
+    dock->setWidget(placeholder);
+
+    // Normal top level window: the window manager maximizes it properly on any
+    // monitor and it has the usual title bar buttons.
+    maxWindow = new QWidget(nullptr, Qt::Window);
+    maxWindow->setAttribute(Qt::WA_DeleteOnClose, false);
+    maxWindow->setWindowTitle(dock->windowTitle());
+    QVBoxLayout *l = new QVBoxLayout(maxWindow);
+    l->setContentsMargins(0, 0, 0, 0);
+    l->addWidget(content);
+    content->show();
+    maxWindow->installEventFilter(this);
+
+    QRect start(QPoint(0, 0), screen->availableGeometry().size() * 0.8);
+    start.moveCenter(screen->availableGeometry().center());
+    maxWindow->setGeometry(start);
+    maxWindow->showMaximized();
+    maxWindow->raise();
+    maxWindow->activateWindow();
+
     updateIcons();
 }
 
-void DockTitleBar::onTopLevelChanged(bool floating)
+void DockTitleBar::restore()
 {
-    // Dock dragged back into the main window while maximized
-    if (!changingState && !floating && maximized) {
-        maximized = false;
-        updateIcons();
+    if (!maxWindow) return;
+
+    QWidget *win = maxWindow;
+    maxWindow = nullptr;
+    win->removeEventFilter(this);
+
+    if (content) {
+        dock->setWidget(content);       // reparents the plot back into the dock
+        content->show();
     }
+    if (placeholder) placeholder->deleteLater();
+    win->hide();
+    win->deleteLater();
+
+    updateIcons();
 }
 
 void DockTitleBar::updateIcons()
 {
+    const bool maximized = !maxWindow.isNull();
     maxBtn->setIcon(style()->standardIcon(maximized ? QStyle::SP_TitleBarNormalButton
                                                     : QStyle::SP_TitleBarMaxButton));
     maxBtn->setToolTip(maximized ? "Restore" : "Maximize");

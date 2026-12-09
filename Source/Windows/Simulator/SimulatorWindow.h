@@ -174,7 +174,7 @@ private:
     Plot *currentPlatformPlot;
     Plot *voltagePlot;
     Plot *socPlot;
-    Plot *socErrorDiffPlot = nullptr;   // lives in outputDialog
+    Plot *socErrorDiffPlot = nullptr;   // lives in outputDock
 
     // ── Docks ────────────────────────────────────────────────────────────────
     QDockWidget *currentBatteryDock;
@@ -185,7 +185,7 @@ private:
     QDockWidget *logDock;
 
     QTextEdit *logConsole;
-    QDialog   *outputDialog = nullptr;
+    QDockWidget *outputDock = nullptr;
 
     // ── Status bar ───────────────────────────────────────────────────────────
     QLabel       *ledConfigLabel;

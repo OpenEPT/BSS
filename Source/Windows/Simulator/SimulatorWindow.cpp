@@ -960,31 +960,32 @@ void SimulatorWnd::replotAlgoComparison()
 void SimulatorWnd::onOutputSimulationChecked()
 {
     // Already open -> just bring it to front
-    if (outputDialog) {
-        outputDialog->raise();
-        outputDialog->activateWindow();
+    if (outputDock) {
+        outputDock->show();
+        outputDock->raise();
+        outputDock->activateWindow();
         return;
     }
 
-    outputDialog = new QDialog(this);
-    outputDialog->setAttribute(Qt::WA_DeleteOnClose);
-    outputDialog->setWindowTitle("Output Simulation");
-    outputDialog->resize(800, 600);
-
-    connect(outputDialog, &QObject::destroyed, this, [this]() {
-        outputDialog     = nullptr;
-        socErrorDiffPlot = nullptr;
-    });
-
-    socErrorDiffPlot = new Plot(400, 100, false, outputDialog);
+    // Same kind of dock as the other plots (maximize, float, dock, close),
+    // but it starts floating. Closing it deletes it.
+    socErrorDiffPlot = new Plot(400, 100, false, this);
     socErrorDiffPlot->setTitle("SoC Error Difference");
     socErrorDiffPlot->setYLabel("[%]");
     socErrorDiffPlot->setXLabel("[s]");
     socErrorDiffPlot->clearAllGraphs();
     socErrorDiffPlot->enableLegend(true);
 
-    QVBoxLayout *layout = new QVBoxLayout(outputDialog);
-    layout->addWidget(socErrorDiffPlot);
+    outputDock = createDock("Output Simulation", socErrorDiffPlot);
+    outputDock->setAttribute(Qt::WA_DeleteOnClose);
+    connect(outputDock, &QObject::destroyed, this, [this]() {
+        outputDock       = nullptr;
+        socErrorDiffPlot = nullptr;
+    });
+    addDockWidget(Qt::RightDockWidgetArea, outputDock);
+    outputDock->setFloating(true);
+    outputDock->resize(1000, 600);
+    outputDock->move(geometry().center() - QPoint(500, 300));
 
     int graphIdx = 0;
     for (int i = 0; i < algoTabs.size(); i++) {
@@ -1023,7 +1024,7 @@ void SimulatorWnd::onOutputSimulationChecked()
     }
 
     socErrorDiffPlot->replotAll();
-    outputDialog->show();
+    outputDock->show();
 }
 
 /*******************************************************************************

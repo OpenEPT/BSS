@@ -2,32 +2,36 @@
 #define DOCKTITLEBAR_H
 
 #include <QWidget>
-#include <QRect>
+#include <QPointer>
 
 class QDockWidget;
 class QLabel;
 class QToolButton;
 
 // Title bar for plot docks: title, maximize/restore, float and close buttons.
-// Maximize makes the dock float and fill the screen it is on; restore puts it
-// back where it was (docked or floating). Double click on the title does the same.
+// Maximize moves the dock content into a normal window that the window manager
+// maximizes; restore (same button, Esc, or closing that window) puts it back.
+// Double click on the title also toggles maximize.
 class DockTitleBar : public QWidget
 {
     Q_OBJECT
 public:
     explicit DockTitleBar(QDockWidget *dock);
+    ~DockTitleBar() override;
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
 
 protected:
     void mouseDoubleClickEvent(QMouseEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     void toggleMaximized();
-    void onTopLevelChanged(bool floating);
 
 private:
+    void maximize();
+    void restore();
     void updateIcons();
 
     QDockWidget *dock;
@@ -36,10 +40,9 @@ private:
     QToolButton *floatBtn;
     QToolButton *closeBtn;
 
-    bool  maximized    = false;
-    bool  wasFloating  = false;
-    bool  changingState = false;
-    QRect savedGeometry;
+    QPointer<QWidget> maxWindow;     // window holding the content while maximized
+    QPointer<QWidget> content;       // the dock's widget (plot)
+    QPointer<QWidget> placeholder;   // shown in the dock meanwhile
 };
 
 #endif // DOCKTITLEBAR_H
