@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 
-#include "../Operations/Matrix/matrix_types.h"
+#include "../../ComplexOperations/Matrix/matrix_types.h"
 
 /* Glavna (scalar) struktura za Rint model: x = SoC */
 typedef struct {

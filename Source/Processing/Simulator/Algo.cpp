@@ -3,6 +3,7 @@
 Algo::Algo(algoType_e initialTimingAlgo, const algoConfig_t &config, QObject *parent)
     : QObject(parent)
     , config(config)
+    , initialTimingAlgo(initialTimingAlgo)
     , timingAlgo(initialTimingAlgo)
 {
     // Placeholder start (1.0); every run calls reset(Initial SoC from the Config dialog)
@@ -18,9 +19,9 @@ void Algo::setDynamics(const QVector<algoDynamicsEntry_t> &dynamics)
     dynamicsIndex  = 0;
 }
 
-// Every estimator (CC, K0, K2, Adaptive) restarts from initialSoc.
-// BUG-11: algoChargeMah, algoPeriod, flags and the latch are still not reset here;
-// the GUI creates a new SimulatorContainer (and Algo) for every run, so they start clean.
+// Puts Algo back to the state of a fresh object; every estimator (CC, K0, K2,
+// Adaptive) restarts from initialSoc. Stop -> Play reuses the same SimulatorContainer
+// and Algo, so everything that a run changes must be reset here (was BUG-11).
 void Algo::reset(float initialSoc)
 {
     dynamicsIndex       = 0;
@@ -31,11 +32,27 @@ void Algo::reset(float initialSoc)
     iMeasSum            = 0.0;
     iMeasCount          = 0;
     platformAvgA        = 0.0f;
+    platformA           = 0.0f;
+    measNoise           = {0.0f, 0.0f};
+
+    // Scheduling: flags, latch, period, platform charge
+    timingAlgo                  = initialTimingAlgo;
+    currentFlag                 = CURRENT_FLAG_N;
+    previousFlag                = CURRENT_FLAG_N;
+    currentInfo                 = algoCurrentInfo_t{};
+    cycleLatched                = false;
+    requestDurationOnProcessing = false;
+    resetPeriodOnNextCycle      = false;
+    cycleCounter                = 0;
+    cyclesPerExecution          = 0;
+    algoPeriod                  = 1;
+    algoDurationS               = 0.0f;
+    algoChargeMah               = 0.0;
 
     // CC
     COULOMB_COUNTER_Init(&cc, initialSoc);
 
-    // K0 / K2: Init loads P, Q, R and x from parameters_data.c (x = 1.0);
+    // K0 / K2: Init loads P, Q, R and x from Parameters/core_parameters.c (x = 1.0);
     // the SoC state is then set to the configured initial SoC
     KALMAN0_Init(&k0);
     k0.x = initialSoc;
@@ -177,6 +194,9 @@ void Algo::postProcessingSystem()
     platformAvgA = (algoDurationS >= SAMPLE_PERIOD_S_F)
                  ? static_cast<float>(currentInfo.currentPlatform)
                  : static_cast<float>(currentInfo.currentPlatform) * algoDurationS / SAMPLE_PERIOD_S_F;
+    // Plot: the platform's own current for every step of the execution cycle,
+    // so the plot shows how many steps the algo runs, not a scaled amplitude
+    platformA = (algoDurationS > 0.0f) ? static_cast<float>(currentInfo.currentPlatform) : 0.0f;
 
     if (resetPeriodOnNextCycle) {
         resetPeriodOnNextCycle = false;

@@ -1,13 +1,13 @@
 /*
- * parameters.h
+ * parameters_management.h  (Parameters Management: SoC -> p(SoC), was parameters.h)
  *
  *  Created on: Oct 6, 2025
  *      Author: elektronika
  */
 
 
-#ifndef OPERATIONS_PARAMETERS_PARAMETERS_H_
-#define OPERATIONS_PARAMETERS_PARAMETERS_H_
+#ifndef PARAMETERS_PARAMETERS_MANAGEMENT_H_
+#define PARAMETERS_PARAMETERS_MANAGEMENT_H_
 
 
 #ifdef __cplusplus
@@ -15,17 +15,10 @@ extern "C" {
 #endif
 
 #include "stdint.h"
-#include "../Matrix/matrix_types.h"
+#include "../ComplexOperations/Matrix/matrix_types.h"
+#include "battery_parameters.h"
 
 #define PARAMETERS_USE_PERF  0
-
-// Filip: Modified
-#define DoD_ROW 0
-#define R_SLOW_ROW 2
-#define C_SLOW_ROW 3
-#define R_FAST_ROW 4
-#define C_FAST_ROW 5
-#define R_AVERAGE_ROW 6
 
 typedef struct
 {
@@ -57,4 +50,4 @@ float_point_t PARAMETERS_SocDeviationAndVariance(float_point_t target_soc);
 }
 #endif
 
-#endif /* OPERATIONS_PARAMETERS_PARAMETERS_H_ */
+#endif /* PARAMETERS_PARAMETERS_MANAGEMENT_H_ */

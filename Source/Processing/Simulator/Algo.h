@@ -3,9 +3,9 @@
 
 #include <QObject>
 #include <QVector>
-#include "AlgoLibrary/Kalman/kalman0.h"
-#include "AlgoLibrary/Adaptive/adaptive.h"
-#include "AlgoLibrary/CoulombCounter/coulomb_counter.h"
+#include "AlgoLibrary/Core/Kalman/kalman0.h"
+#include "AlgoLibrary/Core/Adaptive/adaptive.h"
+#include "AlgoLibrary/Core/CoulombCounter/coulomb_counter.h"
 #include "SimulatorTypes.h"
 
 /*******************************************************************************
@@ -42,6 +42,7 @@ public:
     // Platform current of the previous step, averaged over the 10 ms sample:
     // current * execution time / 10 ms (the MCU is busy only for that part of the step)
     float  getPlatformAvgCurrent() const { return platformAvgA; }
+    float  getPlatformCurrent() const    { return platformA; }
     float  getSocOutput()     const { return socOutput; }
 
     // Adaptive only: what ran in the current step (ALGO_TYPE_ADAPTIVE_CC / _CC_K0 / _CC_K2),
@@ -64,7 +65,9 @@ private:
     noiseSample_t measNoise{0.0f, 0.0f};
     double iMeasSum   = 0.0;     // [A] measured current summed since the last run
     int    iMeasCount = 0;
-    float  platformAvgA = 0.0f;  // [A] platform current averaged over the last 10 ms step
+    float  platformAvgA = 0.0f;  // [A] platform current averaged over the last 10 ms step (-> battery)
+    float  platformA    = 0.0f;  // [A] platform current in the last step: the platform's current
+                                 //     (ESP32, STM32, ...) in every step the algo runs, else 0 (-> plot/CSV)
     void processing(double vBat, double iBat);
     void postProcessing();
 
@@ -88,6 +91,7 @@ private:
 
     // BUG-2: two different algos - the duration comes from the flags file
     // ("Exe" column), the estimator that runs is the one selected by the user.
+    algoType_e initialTimingAlgo;                // timingAlgo after reset()
     algoType_e timingAlgo;                       // sent to TimeTable for the duration
     algoType_e estimatorAlgo = ALGO_TYPE_CC;     // runs in processingUser()
 
@@ -114,7 +118,7 @@ private:
     Kalman  k2;
     CoulombCounter cc;
 
-    // Adaptive method (AlgoLibrary/Adaptive/adaptive.c, Step API)
+    // Adaptive method (AlgoLibrary/Core/Adaptive/adaptive.c, Step API)
     AdaptiveEstimator adaptive;
     algoType_e        adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE;
 };

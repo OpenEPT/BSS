@@ -1,10 +1,11 @@
-/* Auto-generated parameter data */
+/* Battery Parameters: OCV table/coefficients and R/C per SoC region (was parameters_data.c) */
 
 // Filip: Modified
 #include <math.h>
 
-#include "parameters_config.h"
-#include "../Matrix/matrix_types.h"
+#include "battery_parameters.h"
+#include "other_parameters.h"
+#include "../ComplexOperations/Matrix/matrix_types.h"
 
 //Koristi lookuptabeluuuuuu
 //#if PARAMETERS_CONFIG_USE_LOOK_UP_TABLE == 1
@@ -234,36 +235,3 @@ __attribute__((section(".kalman_parameters"))) = {
         2.29899999999999993250, 24.25100000000000122213,
     },
 };
-
-// Filip: Modified
-
-const  float_point_t  PARAMETERS_KALMAN_INIT_SOC_VARIANCE
-__attribute__((section(".kalman_parameters"))) = 4.105065479374013e-12;
-
-// Kalman initial variances and state (DP model)
-// const  float_point_t  PARAMETERS_KALMAN_INIT_SOC_VARIANCE
-// __attribute__((section(".kalman_parameters"))) = 0.00000277000000000000;
-const  float_point_t  PARAMETERS_KALMAN_INIT_VF_VARIANCE
-__attribute__((section(".kalman_parameters"))) = 0.0001;
-const  float_point_t  PARAMETERS_KALMAN_INIT_VS_VARIANCE
-__attribute__((section(".kalman_parameters"))) = 0.00001;
-const  float_point_t  PARAMETERS_KALMAN_INIT_MEASUREMENT_VARIANCE
-__attribute__((section(".kalman_parameters"))) = 0.00000200000000000000;
-// Filip: Modified
-
-const  float_point_t  PARAMETERS_KALMAN_INIT_X[3]
-__attribute__((section(".kalman_parameters"))) = { 1.0, 0.00000000000000000000, 0.00000000000000000000 };
-// const  float_point_t  PARAMETERS_KALMAN_INIT_X[3]
-// __attribute__((section(".kalman_parameters"))) = { 0.99609999999999998543, 0.00000000000000000000, 0.00000000000000000000 };
-const  float_point_t  PARAMETERS_KALMAN_INIT_P[3]
-__attribute__((section(".kalman_parameters"))) = { 0.00100000000000000002, 0.00100000000000000002, 0.00100000000000000002 };
-
-
-// Kalman0 (Rint) initial variance/state
-  const  float_point_t  PARAMETERS_KALMAN0_INIT_SOC_VARIANCE
-__attribute__((section(".kalman_parameters"))) = 1.6420261917496052e-13; // adapted to python code 0.00000277000000000000
-  const float_point_t  PARAMETERS_KALMAN0_INIT_X0
-__attribute__((section(".kalman_parameters"))) = 1.0; // adapted to python code 0.99609999999999998543
-  const float_point_t PARAMETERS_KALMAN0_INIT_P0
-__attribute__((section(".kalman_parameters"))) = 0;  // adapted to python code 0.00100000000000000002
-

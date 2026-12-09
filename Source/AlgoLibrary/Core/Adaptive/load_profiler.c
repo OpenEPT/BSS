@@ -10,7 +10,8 @@
  * Includes
  ******************************************************************************/
 #include "load_profiler.h"
-#include "../Adaptive/adaptive.h"
+#include "../../Parameters/battery_parameters.h"
+#include "../../Parameters/core_parameters.h"
 
 /*******************************************************************************
  * Defines

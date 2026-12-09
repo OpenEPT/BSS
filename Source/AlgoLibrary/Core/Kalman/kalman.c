@@ -8,10 +8,10 @@
 #include "stdio.h"
 
 #include "kalman.h"
-#include "../Operations/Matrix/matrix.h"
-#include "../Operations/Poly/poly.h"      /* trenutno NOP */
-#include "../Profiler/profiler.h"
-#include "../Operations/Parameters/parameters.h"
+#include "../../ComplexOperations/Matrix/matrix.h"
+#include "../../ComplexOperations/Poly/poly.h"      /* trenutno NOP */
+#include "../../../Platform/Profiler/profiler.h"
+#include "../../Parameters/parameters_management.h"
 
 
 static parameters_t prvKALMAN_PARAMETERS;

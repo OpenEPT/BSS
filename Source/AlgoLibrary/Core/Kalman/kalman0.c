@@ -8,9 +8,9 @@
  */
 
 #include "kalman0.h"
-#include "../Operations/Poly/poly.h"          /* POLY_Eval_SoC / _Der */
-#include "../Profiler/profiler.h"
-#include "../Operations/Parameters/parameters.h"
+#include "../../ComplexOperations/Poly/poly.h"          /* POLY_Eval_SoC / _Der */
+#include "../../../Platform/Profiler/profiler.h"
+#include "../../Parameters/parameters_management.h"
 #include <math.h>
 
 /* Cached parameters from region search (we only use r0 in Rint) */

@@ -1,12 +1,13 @@
 /*
- * parameters.c
+ * parameters_management.c  (Parameters Management: SoC -> p(SoC), was parameters.c)
  *
  *  Created on: Oct 6, 2025
  *      Author: elektronika
  */
-#include "parameters.h"
-#include "parameters_config.h"
-#include "../../Profiler/profiler.h"
+#include "parameters_management.h"
+#include "battery_parameters.h"
+#include "other_parameters.h"
+#include "../../Platform/Profiler/profiler.h"
 
 static uint32_t prvPARAMETERS_LAST_REGION;
 static uint32_t prvPARAMETERS_FIRST_SREACH;
@@ -196,17 +197,30 @@ uint8_t PARAMETERS_GetReistanceCapacitance(float_point_t soc, parameters_t* para
     if ((prvPARAMETERS_FIRST_SREACH == 1) || (prvPARAMETERS_LAST_REGION != regionNumber))
 	{
     	regionChanged = 1;
-        // Filip: Modified
-    	parameter->r0 = PARAMETERS_BATTERY[R_AVERAGE_ROW][regionNumber];
-    	parameter->rf = PARAMETERS_BATTERY[R_FAST_ROW][regionNumber];
-    	parameter->rs = PARAMETERS_BATTERY[R_SLOW_ROW][regionNumber];
-    	parameter->cf = PARAMETERS_BATTERY[C_FAST_ROW][regionNumber];
-    	parameter->cs = PARAMETERS_BATTERY[C_SLOW_ROW][regionNumber];
-    	
         prvPARAMETERS_FIRST_SREACH = 0;
         prvPARAMETERS_LAST_REGION = regionNumber;
-
 	}
+
+    /* Always write the parameters for the caller's own SoC. The region state above is
+     * global (shared by every K0/K2 instance), so another estimator can consume the
+     * "first search"/"region changed" event and *parameter kept stale values (from the
+     * previous run after Stop/Play, or zeros). Also report a change when the values
+     * differ from what the caller had, so its discrete model is rebuilt. */
+    // Filip: Modified
+    parameters_t p;
+    p.r0 = PARAMETERS_BATTERY[R_AVERAGE_ROW][regionNumber];
+    p.rf = PARAMETERS_BATTERY[R_FAST_ROW][regionNumber];
+    p.rs = PARAMETERS_BATTERY[R_SLOW_ROW][regionNumber];
+    p.cf = PARAMETERS_BATTERY[C_FAST_ROW][regionNumber];
+    p.cs = PARAMETERS_BATTERY[C_SLOW_ROW][regionNumber];
+
+    if (p.r0 != parameter->r0 || p.rf != parameter->rf || p.rs != parameter->rs ||
+        p.cf != parameter->cf || p.cs != parameter->cs)
+    {
+        regionChanged = 1;
+    }
+    *parameter = p;
+
     return regionChanged;
 }
 /* Return process variances (Q) */
@@ -257,21 +271,21 @@ uint8_t PARAMETERS_GetInitialPValues(float_point_t* p0, float_point_t* p1, float
 uint8_t PARAMETERS_GetProcessVariancesK0(float_point_t* qsoc)
 {
     if (!qsoc) return 0;
-    *qsoc = PARAMETERS_KALMAN0_INIT_SOC_VARIANCE;   /* from parameters_data.c */
+    *qsoc = PARAMETERS_KALMAN0_INIT_SOC_VARIANCE;   /* from core_parameters.c */
     return 1;  /* success */
 }
 
 uint8_t PARAMETERS_GetInitialStateValuesK0(float_point_t* x0)
 {
     if (!x0) return 0;
-    *x0 = PARAMETERS_KALMAN0_INIT_X0;               /* from parameters_data.c */
+    *x0 = PARAMETERS_KALMAN0_INIT_X0;               /* from core_parameters.c */
     return 1; /* success */
 }
 
 uint8_t PARAMETERS_GetInitialPValuesK0(float_point_t* p0)
 {
     if (!p0) return 0;
-    *p0 = PARAMETERS_KALMAN0_INIT_P0;               /* from parameters_data.c */
+    *p0 = PARAMETERS_KALMAN0_INIT_P0;               /* from core_parameters.c */
     return 1; /* success */
 }
 uint8_t PARAMETERS_GetReistanceK0(float_point_t soc, float_point_t* resistance, int* perf)
@@ -300,10 +314,15 @@ uint8_t PARAMETERS_GetReistanceK0(float_point_t soc, float_point_t* resistance, 
         prvPARAMETERS_FIRST_SREACH = 0u;
 
         prvPARAMETERS_LAST_REGION  = regionNumber;
-        *resistance = PARAMETERS_BATTERY[2][regionNumber] + 
-                      PARAMETERS_BATTERY[4][regionNumber] + 
-                      PARAMETERS_BATTERY[6][regionNumber];
     }
+
+    /* Always write r0 for the caller's own SoC. The region state above is global
+     * (shared by every K0/K2 instance), so another estimator can consume the
+     * "first search"/"region changed" event; writing only on that event left
+     * k->r0 uninitialized (NaN in the simulator when K0 runs next to K2/Adaptive). */
+    *resistance = PARAMETERS_BATTERY[2][regionNumber] +
+                  PARAMETERS_BATTERY[4][regionNumber] +
+                  PARAMETERS_BATTERY[6][regionNumber];
 
     return regionChanged;
 }

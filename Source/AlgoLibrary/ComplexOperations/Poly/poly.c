@@ -5,9 +5,10 @@
  *      Author: elektronika
  */
 #include <math.h>
-#include "../Parameters/parameters.h"
-#include "../Parameters/parameters_config.h"
-#include "../../Profiler/profiler.h"
+#include "../../Parameters/parameters_management.h"
+#include "../../Parameters/battery_parameters.h"
+#include "../../Parameters/other_parameters.h"
+#include "../../../Platform/Profiler/profiler.h"
 #include "poly.h"
 #include <math.h>
 #include "../Matrix/matrix_types.h"

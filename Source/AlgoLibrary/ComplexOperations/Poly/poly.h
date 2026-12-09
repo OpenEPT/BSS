@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#include "../../Kalman/kalman_config.h"
+#include "../../Parameters/other_parameters.h"
 
 #ifndef OPERATIONS_POLY_POLY_H_
 #define OPERATIONS_POLY_POLY_H_

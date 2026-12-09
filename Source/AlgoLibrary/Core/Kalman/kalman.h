@@ -13,8 +13,8 @@ extern "C" {
 #endif
 
 #include <stdbool.h>
-#include "../Operations/Matrix/matrix_v2.h"
-#include "../Operations/Matrix/matrix_types.h"
+#include "../../ComplexOperations/Matrix/matrix_v2.h"
+#include "../../ComplexOperations/Matrix/matrix_types.h"
 
 /* Hookovi: funkcije za OCV i dVOC/dSOC kad NE koristimo polinom */
 typedef float_point_t (*ocv_func_t)(float_point_t soc);
