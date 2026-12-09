@@ -1,20 +1,22 @@
 #ifndef NOISEGENERATOR_H
 #define NOISEGENERATOR_H
 
-typedef struct {
-    float currentNoise;
-    float voltageNoise;
-} noiseParameters_e;
+#include "SimulatorTypes.h"
 
 class SimulatorInput;
 
-class NoiseGenerator {
+/*******************************************************************************
+ * NoiseGenerator - per-sample measurement noise (currently read from file).
+ ******************************************************************************/
+class NoiseGenerator
+{
 public:
-    explicit NoiseGenerator(SimulatorInput *simulatorInput);
-    noiseParameters_e getNoise(int currentIdx);
+    explicit NoiseGenerator(const SimulatorInput &input) : input(input) {}
+
+    noiseSample_t getNoise(int sampleIndex) const;
+
 private:
-    SimulatorInput    *simulatorInput;
-    noiseParameters_e  noise;
+    const SimulatorInput &input;
 };
 
 #endif // NOISEGENERATOR_H

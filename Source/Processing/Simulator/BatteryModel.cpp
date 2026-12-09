@@ -1,91 +1,56 @@
 #include "BatteryModel.h"
 #include "SimulatorInputProcessing.h"
-#include "SocReference.h"
-#include "../../AlgoLibrary/Operations/Matrix/matrix_types.h"
-#include "../../AlgoLibrary/Operations/Parameters/parameters.h"
-#include "../../AlgoLibrary/Operations/Poly/poly.h"
-#include <cmath>
 #include <QDebug>
 
-extern const float_point_t PARAMETERS_OCV_INFO[3][1000];
-
-BatteryModel::BatteryModel(QObject *parent)
-    : QObject{parent}
+void BatteryModel::init(const SimulatorInput &input)
 {
-    socReference = new SocReference(this);
-    memset(&currentParams, 0, sizeof(batteryParamaters_t));
+    paramsTable   = input.getBatteryParams();
+    ocvPolynomial = input.getOcvPolynomial();
 }
 
-void BatteryModel::reset(double SocReference)
+void BatteryModel::reset(double initialSoc)
 {
-    socReference->socReferenceSet(SocReference);
-    memset(&currentParams, 0, sizeof(batteryParamaters_t));
+    socReference.set(initialSoc);
+    currentParams = {};
 }
 
-void BatteryModel::batteryModelInit(SimulatorInput *input)
+batteryParameters_t BatteryModel::stepAndGetParams(float currentA, float Ts)
 {
-    simulatorInput = input;
+    socReference.integrate(currentA, Ts);
 
-    lookupParams  = input->getBatteryParams();
-    lookupOcvPoly = input->getCoefficientOcvPoly();
-}
+    float soc    = getSoc();
+    float dodPct = (1.0f - soc) * 100.0f;
 
-batteryParamaters_t BatteryModel::stepAndGetParams(float currA, float Ts)
-{
-    socReference->calculateRefSoC(currA, Ts);
-
-    float soC    = socReference->getSoC();
-    float dodPct = (1.0f - soC) * 100.0f;
-
-    currentParams = findParamsByDoD(dodPct);
+    currentParams = findParamsByDod(dodPct);
     return currentParams;
 }
 
-batteryParamaters_t BatteryModel::findParamsByDoD(float dodPct) const
+batteryParameters_t BatteryModel::findParamsByDod(float dodPct) const
 {
-    if (lookupParams.isEmpty()) {
+    if (paramsTable.isEmpty()) {
         qDebug() << "Lookup params is empty";
-        return batteryParamaters_t{};
+        return batteryParameters_t{};
     }
 
-    for (int i = 0; i < lookupParams.size() - 1; i++) {
-        if (dodPct >= lookupParams[i].dod &&
-            dodPct <  lookupParams[i+1].dod) {
-            return lookupParams[i];
-        }
+    // parameters.csv column "DoD [%]" actually holds SoC [%] in DESCENDING order
+    // (94.58, 89.17, ..., 0.01). The old ascending-DoD search never matched, so
+    // the last row (empty battery, R slow = 2.07 Ohm) was used for every SoC.
+    // Region i is the first row whose SoC breakpoint is <= the current SoC.
+    const float socPct = 100.0f - dodPct;
+    for (const batteryParameters_t &row : paramsTable) {
+        if (row.dod <= socPct)
+            return row;
     }
-
-    return lookupParams.last();
+    return paramsTable.last();
 }
 
+// Horner evaluation of the OCV polynomial at the current SoC
 double BatteryModel::getOcv() const
 {
-    double soC = static_cast<double>(socReference->getSoC());
-    int N = lookupOcvPoly.size();
+    double soc = socReference.get();
 
-    double acc = lookupOcvPoly[0];
-    for (int i = 1; i < N; i++) {
-        acc = acc * soC + lookupOcvPoly[i];
-    }
-    return acc;
-}
-
-float BatteryModel::getSoC() const
-{
-    return socReference->getSoC();
-}
-
-batteryParamaters_t BatteryModel::getCurrentParams() const
-{
-    return currentParams;
-}
-
-QVector<batteryParamaters_t> BatteryModel::getBMParameters() const
-{
-    return lookupParams;
-}
-
-QVector<double> BatteryModel::getBMPolynomCoefficients() const
-{
-    return lookupOcvPoly;
+    double ocv = ocvPolynomial[0];
+    for (int i = 1; i < ocvPolynomial.size(); i++)
+        ocv = ocv * soc + ocvPolynomial[i];
+    return ocv;
 }

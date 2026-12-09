@@ -109,7 +109,7 @@ DeviceWnd::DeviceWnd(QWidget *parent) :
 
     advanceConfigurationWnd  = new AdvanceConfigurationWnd();
     advanceConfigurationWnd->hide();
-    //Prethodno se lista kreira dinamicki
+    //The list is created dynamically beforehand
     advanceConfigurationWnd->assignAdcOptionsList(adcOptions);
     advanceConfigurationWnd->assignResolutionOptionsList(resolutionOptions);
     advanceConfigurationWnd->assignClockDivOptionsList(clockDivOptions);

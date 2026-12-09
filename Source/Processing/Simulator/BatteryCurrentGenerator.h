@@ -2,54 +2,39 @@
 #define BATTERYCURRENTGENERATOR_H
 
 #include <QObject>
-#include <QVector>
-#include "SimulatorInputProcessing.h"
-#include "TimeTable.h"
-#include "Algo.h"
+#include "SimulatorTypes.h"
 
-typedef struct currentBCG_t{
-    double iSys;
-    double iPlatform;
-    double iBat;
-} currentBCG_t;
+class Algo;
 
+/*******************************************************************************
+ * BatteryCurrentGenerator - battery current from system current and the flag
+ * decided by the algorithm:
+ *
+ *   N, S:  iBat = iSys                (platform off)
+ *   P:     iBat = iSys + iPlatform    (platform runs the algorithm)
+ ******************************************************************************/
 class BatteryCurrentGenerator : public QObject
 {
     Q_OBJECT
 
 public:
+    explicit BatteryCurrentGenerator(QObject *parent = nullptr);
 
-    explicit BatteryCurrentGenerator(QObject *ptr = nullptr);
+    void setAlgo(Algo *algo) { this->algo = algo; }
 
-    bool  isLatchActive();
+    // Runs one simulation step and emits batteryCurrentReady()
+    void step(double iSys);
 
-    double getTime();
-    float getIndex();
-    double getSystemCurrent(double currA);
-    void  getBcgParams(double currA);
-    double getIBat() const;
-    double getIplatform() const;
-    double getIsys() const;
-    current_flag_e getOutputFlag() const { return outputCurrFlag; }
-
-    void setTimeAlgoExe();
-
-public slots:
-    void updateFlagFromAlgo(current_flag_e newFlag);
-    void setAlgo(Algo *a) { algo = a; }
+    const batteryCurrents_t &getCurrents()   const { return currents;   }
+    currentFlag_e            getOutputFlag() const { return outputFlag; }
 
 signals:
     void batteryCurrentReady(double iSys, double iPlatform, double iBat, double Ts);
 
 private:
-    Algo *algo;
-    current_flag_e outputCurrFlag;
-    TickTimer_t tickTimer;
-    currentBCG_t current;
-    bool latch;
-    double algoTimeExe;
-    int algoCycles;      // How many cycles algo execute
-    int cycleCounter;    // Cycles current counter
+    Algo              *algo       = nullptr;
+    currentFlag_e      outputFlag = CURRENT_FLAG_N;
+    batteryCurrents_t  currents;
 };
 
 #endif // BATTERYCURRENTGENERATOR_H

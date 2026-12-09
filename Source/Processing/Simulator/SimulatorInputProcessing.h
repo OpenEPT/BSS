@@ -1,76 +1,48 @@
 #ifndef SIMULATORINPUTPROCESSING_H
 #define SIMULATORINPUTPROCESSING_H
 
-#include <QObject>
-#include <QVector>
 #include <QString>
-#include <QFile>
-#include <QTextStream>
+#include <QVector>
+#include <functional>
+#include "SimulatorTypes.h"
 
-#include "BatteryModel.h"
-#include "NoiseGenerator.h"
-
-
-typedef enum current_flag_e{
-    N = 0,
-    P = 1,
-    S = 2
-} current_flag_e;
-
-typedef struct TickTimer_t {
-    float time;
-    int   index;
-} TickTimer_t;
-
-typedef struct algoFlags_t {
-    current_flag_e flag;
-    int exe;
-} algoFlags_t;
-
-
-class SimulatorInput : public QObject
+/*******************************************************************************
+ * SimulatorInput - loads all CSV input files of the simulator.
+ *
+ * Every load...() replaces its data only if the file could be opened.
+ ******************************************************************************/
+class SimulatorInput
 {
-    Q_OBJECT
-
 public:
-    explicit SimulatorInput(QObject *parent = nullptr);
+    bool loadCurrentCSV      (const QString &filePath);
+    bool loadOcvPolynomialCSV(const QString &filePath);
+    bool loadParametersCSV   (const QString &filePath);
+    bool loadOcvSocCurveCSV  (const QString &filePath);
+    bool loadNoiseCSV        (const QString &filePath);
+    bool loadAlgoDynamicsCSV (const QString &filePath);
 
-    bool loadCurrentCSV          (const QString &filePath);
-    bool loadCoefcientsOcvPolyCSV(const QString &filePath);
-    bool loadParametersCSV       (const QString &filePath);
-    bool loadOcvCSV              (const QString &filePath);
-    bool loadNoiseCSV            (const QString &filePath);
-    bool loadAlgoFlagsCSV        (const QString &filePath);
-
-    const QVector<float>&          getTime()    const;
-    const QVector<float>&          getCurrent() const;
-    QVector<double>              getCoefficientOcvPoly() const;
-    QVector<batteryParamaters_t> getBatteryParams()      const;
-    QVector<ocvSocCurve_t>       getOcvSocCurve()        const;
-    QVector<algoFlags_t> getAlgoFlags() const { return algoFlags; }
-    const QVector<current_flag_e>& getFlag()    const;
-    noiseParameters_e            getNoise(int index) const;
-    int                          getNumberOfSamples()    const;
-
-signals:
-    void fileLoadedCurrCSV(int numSamples);
-    void fileLoadedCoefOcvPolyCSV();
-    void fileLoadedParametersCSV();
-    void fileLoadedOcvCSV();
-    void fileLoadedAlgoFlagsCSV();
-    void loadError(const QString &message);
+    const QVector<float>               &getTime()            const { return systemTime;        }
+    const QVector<float>               &getCurrent()         const { return systemCurrent;     }
+    const QVector<double>              &getOcvPolynomial()   const { return ocvPolynomial;     }
+    const QVector<batteryParameters_t> &getBatteryParams()   const { return batteryParams;     }
+    const QVector<ocvSocPoint_t>       &getOcvSocCurve()     const { return ocvSocCurve;       }
+    const QVector<algoDynamicsEntry_t> &getAlgoDynamics()    const { return algoDynamics;      }
+    int                                 getNumberOfSamples() const { return systemCurrent.size(); }
+    noiseSample_t                       getNoise(int index)  const;
 
 private:
-    QVector<float>               systemTime;
-    QVector<float>               systemCurrent;
-    QVector<double>              systemCoeffcientOcvPoly;
-    QVector<ocvSocCurve_t>       systemOcvSocCurve;
-    QVector<batteryParamaters_t> batteryParams;
-    QVector<noiseParameters_e>   systemNoise;
-    QVector<algoFlags_t>         algoFlags;
-    int                          numberOfCurrentSamples;
+    /* Opens filePath, skips headerLines and calls onRow for every non-empty
+     * (trimmed) line. Returns false if the file cannot be opened. */
+    static bool readCsv(const QString &filePath, const char *description, int headerLines,
+                        const std::function<void(const QString &line)> &onRow);
 
-    friend class NoiseGenerator;
+    QVector<float>               systemTime;      // [ms]
+    QVector<float>               systemCurrent;   // [mA]
+    QVector<double>              ocvPolynomial;   // highest power first
+    QVector<ocvSocPoint_t>       ocvSocCurve;
+    QVector<batteryParameters_t> batteryParams;
+    QVector<noiseSample_t>       noise;
+    QVector<algoDynamicsEntry_t> algoDynamics;
 };
 
 #endif // SIMULATORINPUTPROCESSING_H

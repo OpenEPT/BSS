@@ -49,18 +49,22 @@ SOURCES += \
     Windows/Device/energycontrolwnd.cpp \
     Windows/Plot/plot.cpp \
     Windows/Simulator/SimulatorWindow.cpp \
+    Windows/Simulator/DockTitleBar.cpp \
+    Windows/Simulator/LogConsole.cpp \
     Windows/WSSelection/selectworkspace.cpp \
-    AlgoLibrary/Kalman/kalman.c \
-    AlgoLibrary/Kalman/kalman0.c \
-    #AlgoLibrary/Kalman/kalman_v2.c \
-    AlgoLibrary/Kalman/kalman_adaptive.c \
-    AlgoLibrary/LoadProfiler/load_profiler.c \
-    AlgoLibrary/Profiler/profiler.c \
-    AlgoLibrary/Operations/Matrix/matrix.c \
-    #AlgoLibrary/Operations/Matrix/matrix_v2.c \ #Just matrix.c
-    AlgoLibrary/Operations/Parameters/parameters.c \
-    AlgoLibrary/Operations/Parameters/parameters_data.c \
-    AlgoLibrary/Operations/Poly/poly.c \
+    AlgoLibrary/Core/CoulombCounter/coulomb_counter.c \
+    AlgoLibrary/Core/Kalman/kalman.c \
+    AlgoLibrary/Core/Kalman/kalman0.c \
+    #AlgoLibrary/Core/Kalman/kalman_v2.c \
+    AlgoLibrary/Core/Adaptive/adaptive.c \
+    AlgoLibrary/Core/Adaptive/load_profiler.c \
+    AlgoLibrary/ComplexOperations/Matrix/matrix.c \
+    #AlgoLibrary/ComplexOperations/Matrix/matrix_v2.c \ #Just matrix.c
+    AlgoLibrary/ComplexOperations/Poly/poly.c \
+    AlgoLibrary/Parameters/battery_parameters.c \
+    AlgoLibrary/Parameters/core_parameters.c \
+    AlgoLibrary/Parameters/parameters_management.c \
+    AlgoLibrary/Platform/Profiler/profiler.c \
     device.cpp \
     devicecontainer.cpp \
     main.cpp \
@@ -99,20 +103,24 @@ HEADERS += \
     Windows/Device/energycontrolwnd.h \
     Windows/Plot/plot.h \
     Windows/Simulator/SimulatorWindow.h \
+    Windows/Simulator/DockTitleBar.h \
+    Windows/Simulator/LogConsole.h \
     Windows/WSSelection/selectworkspace.h \
-    AlgoLibrary/Kalman/kalman.h \
-    AlgoLibrary/Kalman/kalman0.h \
-    AlgoLibrary/Kalman/kalman_adaptive.h \
-    AlgoLibrary/Kalman/kalman_config.h \
-    AlgoLibrary/LoadProfiler/load_profiler.h \
-    AlgoLibrary/Profiler/profiler.h \
-    AlgoLibrary/Operations/Matrix/matrix_v2_inline.h \
-    AlgoLibrary/Operations/Matrix/matrix_types.h \
-    AlgoLibrary/Operations/Matrix/matrix.h \
-    #AlgoLibrary/Operations/Matrix/matrix_v2.h \ #Just matrix.h
-    AlgoLibrary/Operations/Parameters/parameters.h \
-    AlgoLibrary/Operations/Parameters/parameters_config.h \
-    AlgoLibrary/Operations/Poly/poly.h \
+    AlgoLibrary/Core/CoulombCounter/coulomb_counter.h \
+    AlgoLibrary/Core/Kalman/kalman.h \
+    AlgoLibrary/Core/Kalman/kalman0.h \
+    AlgoLibrary/Core/Adaptive/adaptive.h \
+    AlgoLibrary/Core/Adaptive/load_profiler.h \
+    AlgoLibrary/ComplexOperations/Matrix/matrix_v2_inline.h \
+    AlgoLibrary/ComplexOperations/Matrix/matrix_types.h \
+    AlgoLibrary/ComplexOperations/Matrix/matrix.h \
+    #AlgoLibrary/ComplexOperations/Matrix/matrix_v2.h \ #Just matrix.h
+    AlgoLibrary/ComplexOperations/Poly/poly.h \
+    AlgoLibrary/Parameters/battery_parameters.h \
+    AlgoLibrary/Parameters/core_parameters.h \
+    AlgoLibrary/Parameters/other_parameters.h \
+    AlgoLibrary/Parameters/parameters_management.h \
+    AlgoLibrary/Platform/Profiler/profiler.h \
     device.h \
     devicecontainer.h \
     openept.h

@@ -1,38 +1,30 @@
 #ifndef PLATFORMCURRENT_H
 #define PLATFORMCURRENT_H
 
-#include "QVector"
 #include <QObject>
+#include "SimulatorTypes.h"
 
-#define WHITCH_PLATFORM 0; // Index of platform_current_mah_e
-
-typedef enum platform_current_mah_e{
-    PLATFORM_CURRENT_ESP = 10,
-    PLATFORM_CURRENT_NXP = 100,
-    PLATFORM_CURRENT_STM = 10,
-    PLATFORM_CURRENT_NRF = 60
-} platform_current_mah_e;
-
-class PlatformCurrent: public QObject
+/*******************************************************************************
+ * PlatformCurrent - current consumed by the platform while the algo runs.
+ ******************************************************************************/
+class PlatformCurrent : public QObject
 {
     Q_OBJECT
+
 public:
-    explicit PlatformCurrent(platform_current_mah_e platform, QObject *p = nullptr);
-    void setPlatformCurrent(platform_current_mah_e platformCurrent){platformCurr = platformCurrent;}
+    explicit PlatformCurrent(platformType_e platform, QObject *parent = nullptr);
 
-    platform_current_mah_e getPlatformCurrent() const;
-
+    void           setPlatform(platformType_e platform) { this->platform = platform; }
+    platformType_e getPlatform() const                  { return platform; }
 
 public slots:
     void onPlatformCurrentRequested();
 
 signals:
-    void platformCurrentReady(float currentMA);
+    void platformCurrentReady(float currentA);
 
 private:
-    bool currConsumptionRequest;
-    bool currBcgRequest;
-    platform_current_mah_e platformCurr;
+    platformType_e platform;
 };
 
 #endif // PLATFORMCURRENT_H

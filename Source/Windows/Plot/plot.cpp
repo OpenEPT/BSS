@@ -6,16 +6,23 @@
 
 #define BUTTONS_SIZE 30
 
+// Graphs with more points than this are decimated for drawing
+#define LOD_THRESHOLD   20000
+// Number of min/max buckets used for a decimated graph
+#define LOD_BUCKETS     2000
+
 Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLegend)
     : QWidget{parent}
 {
     this->setParent(parent);
+    setAutoFillBackground(true);
 
     // ── QCustomPlot ───────────────────────────────────────────────────────
     plot = new QCustomPlot();
     plot->setMinimumSize(mw, mh);
     plot->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     plot->setAntialiasedElements(QCP::aeAll);
+    plot->setPlottingHint(QCP::phFastPolylines, true);   // much faster for thick solid lines
 
     plot->addGraph();
     QPen defaultPen(QColor(40, 110, 255));
@@ -26,7 +33,7 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     plot->setInteraction(QCP::iRangeDrag, true);
     plot->setInteraction(QCP::iRangeZoom, true);
 
-    // ── Dugmad ────────────────────────────────────────────────────────────
+    // ── Buttons ────────────────────────────────────────────────────────────
     zoomIn    = new QPushButton();
     zoomOut   = new QPushButton();
     zoomExpand= new QPushButton();
@@ -71,12 +78,12 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     plotLayout->setAlignment(Qt::AlignLeft);
     plotLayout->setSpacing(3);
 
-    // ── Naslov grafika ────────────────────────────────────────────────────
+    // ── Plot title ────────────────────────────────────────────────────
     plot->plotLayout()->insertRow(0);
     title = new QCPTextElement(plot, "NN", PLOT_TITLE_FONT);
     plot->plotLayout()->addElement(0, 0, title);
 
-    // ── Ose ───────────────────────────────────────────────────────────────
+    // ── Axes ───────────────────────────────────────────────────────────────
     QPen axisPen(Qt::black, PLOT_AXIS_WIDTH);
     QPen subTickPen(Qt::black, PLOT_AXIS_WIDTH - 1);
 
@@ -89,7 +96,7 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     plot->xAxis->setTickLength(PLOT_AXIS_TICK_LENGTH);
     plot->yAxis->setTickLength(PLOT_AXIS_TICK_LENGTH);
 
-    // Gornja i desna osa vidljive, bez labela
+    // Top and right axes visible, without labels
     plot->xAxis2->setVisible(true);
     plot->yAxis2->setVisible(true);
     plot->xAxis2->setBasePen(axisPen);
@@ -99,13 +106,13 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     plot->xAxis2->setTickLabels(false);
     plot->yAxis2->setTickLabels(false);
 
-    // ── Fontovi osa ───────────────────────────────────────────────────────
-    plot->xAxis->setTickLabelFont(PLOT_TICK_LABEL_FONT);   // brojevi: 0, 500...
+    // ── Axis fonts ───────────────────────────────────────────────────────
+    plot->xAxis->setTickLabelFont(PLOT_TICK_LABEL_FONT);   // numbers: 0, 500...
     plot->yAxis->setTickLabelFont(PLOT_TICK_LABEL_FONT);
-    plot->xAxis->setLabelFont(PLOT_AXIS_TITLE_FONT);       // naziv: [s], [V]
+    plot->xAxis->setLabelFont(PLOT_AXIS_TITLE_FONT);       // name: [s], [V]
     plot->yAxis->setLabelFont(PLOT_AXIS_TITLE_FONT);
 
-    // ── Legenda ───────────────────────────────────────────────────────────
+    // ── Legend ───────────────────────────────────────────────────────────
     plot->legend->setFont(LEGEND_FONT);
     plot->legend->setIconSize(LEGEND_ICON_SIZE, LEGEND_ICON_SIZE);
     plot->legend->setIconTextPadding(LEGEND_ICON_TEXT_PADDING);
@@ -113,7 +120,7 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     plot->legend->setBrush(QBrush(QColor(255, 255, 255, 220)));
     plot->legend->setFillOrder(QCPLegend::foRowsFirst);
 
-    // ── Pozicija legende — dole levo ──────────────────────────────────────────
+    // ── Legend position — bottom left ──────────────────────────────────────────
     plot->axisRect()->insetLayout()->setInsetAlignment(0, Qt::AlignBottom | Qt::AlignLeft);
 
     // ── Init flags ────────────────────────────────────────────────────────
@@ -139,7 +146,102 @@ Plot::Plot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEnableLe
     connect(trackGraph,SIGNAL(pressed()), this, SLOT(onTrackGraph()));
     connect(saveGraph, SIGNAL(pressed()), this, SLOT(onSaveGraph()));
 
+    connect(plot->xAxis, SIGNAL(rangeChanged(QCPRange)), this, SLOT(onXRangeChanged(QCPRange)));
+
     setButtonStyle();
+}
+
+// ── Level of detail ───────────────────────────────────────────────────────
+// Drawing millions of points on every replot (resize, docking, zoom) is slow.
+// For big graphs the full data is kept in lodFull and the graph only gets the
+// min and max point of each bucket, which looks identical at screen resolution.
+
+void Plot::fillLod(QCPGraph *g, QCPGraphDataContainer::const_iterator begin,
+                   QCPGraphDataContainer::const_iterator end)
+{
+    QVector<QCPGraphData> out;
+    const int count = int(end - begin);
+    if (count <= LOD_THRESHOLD) {
+        out.reserve(count);
+        for (auto it = begin; it != end; ++it) out.append(*it);
+    } else {
+        const int step = (count + LOD_BUCKETS - 1) / LOD_BUCKETS;
+        out.reserve(2 * LOD_BUCKETS + 2);
+        for (auto bStart = begin; bStart < end; bStart += qMin(step, int(end - bStart))) {
+            auto bEnd = bStart + qMin(step, int(end - bStart));
+            auto minIt = bStart, maxIt = bStart;
+            for (auto it = bStart; it != bEnd; ++it) {
+                if (it->value < minIt->value) minIt = it;
+                if (it->value > maxIt->value) maxIt = it;
+            }
+            if (bStart != minIt && bStart != maxIt) out.append(*bStart);   // keep first key of bucket
+            if (minIt < maxIt) { out.append(*minIt); out.append(*maxIt); }
+            else if (maxIt < minIt) { out.append(*maxIt); out.append(*minIt); }
+            else out.append(*minIt);
+        }
+        if (out.last().key != (end - 1)->key) out.append(*(end - 1));     // keep last point
+    }
+    g->data()->set(out, true);
+}
+
+void Plot::setGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values)
+{
+    const int n = qMin(keys.size(), values.size());
+    if (n <= LOD_THRESHOLD) {
+        lodFull.remove(g);
+        g->setData(keys, values, true);
+        return;
+    }
+    QVector<QCPGraphData> v(n);
+    for (int i = 0; i < n; i++) { v[i].key = keys[i]; v[i].value = values[i]; }
+    auto full = QSharedPointer<QCPGraphDataContainer>::create();
+    full->set(v, true);
+    lodFull[g] = full;
+    const QCPRange r = plot->xAxis->range();
+    fillLod(g, full->findBegin(r.lower), full->findEnd(r.upper));
+}
+
+void Plot::appendGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values,
+                          bool refill)
+{
+    if (!lodFull.contains(g)) {
+        g->addData(keys, values, true);
+        if (g->dataCount() <= LOD_THRESHOLD) return;
+        auto full = QSharedPointer<QCPGraphDataContainer>::create();
+        full->set(*g->data());
+        lodFull[g] = full;
+    } else {
+        const int n = qMin(keys.size(), values.size());
+        QVector<QCPGraphData> v(n);
+        for (int i = 0; i < n; i++) { v[i].key = keys[i]; v[i].value = values[i]; }
+        lodFull[g]->add(v, true);
+    }
+    if (!refill) return;   // decimated copy is refreshed later (refreshLive)
+    const QCPRange r = plot->xAxis->range();
+    fillLod(g, lodFull[g]->findBegin(r.lower), lodFull[g]->findEnd(r.upper));
+}
+
+// Called before rescaling: the decimated copy must cover the whole data so the
+// axes rescale to the full extent, not only to the currently visible part.
+void Plot::lodShowFullRange()
+{
+    lodUpdating = true;
+    for (auto it = lodFull.begin(); it != lodFull.end(); ++it)
+        fillLod(it.key(), it.value()->constBegin(), it.value()->constEnd());
+}
+
+void Plot::lodRescaleDone()
+{
+    lodUpdating = false;
+    onXRangeChanged(plot->xAxis->range());
+}
+
+void Plot::onXRangeChanged(const QCPRange &range)
+{
+    if (lodUpdating) return;
+    for (auto it = lodFull.begin(); it != lodFull.end(); ++it)
+        if (plot->hasPlottable(it.key()))
+            fillLod(it.key(), it.value()->findBegin(range.lower), it.value()->findEnd(range.upper));
 }
 
 // ── Scatter ───────────────────────────────────────────────────────────────
@@ -202,7 +304,9 @@ void Plot::scatterAddDataWithName(double /*value*/, double keys, QString name)
     lbl->setFont(QFont("Times", 14));
     lbl->setColor(Qt::red);
     textData.push_back(lbl);
+    lodShowFullRange();
     plot->yAxis->rescale(true);
+    lodRescaleDone();
     plot->replot();
 }
 
@@ -220,7 +324,9 @@ void Plot::scatterReplotDataWithName()
         lbl->setFont(*scatterFont);
         lbl->setColor(Qt::red);
         textData.push_back(lbl);
+        lodShowFullRange();
         plot->yAxis->rescale(true);
+        lodRescaleDone();
         plot->replot();
         epDataKey.removeAt(i);
         epDataName.removeAt(i);
@@ -234,8 +340,10 @@ void Plot::setData(QVector<double> data, QVector<double> keys)
     xData = keys;
     yData = data;
     if (replotActive) {
-        plot->graph(0)->setData(xData, yData, true);
+        setGraphLod(plot->graph(0), xData, yData);
+        lodShowFullRange();
         plot->rescaleAxes(true);
+        lodRescaleDone();
         plot->replot();
     }
 }
@@ -251,9 +359,11 @@ void Plot::appendData(QVector<double> data, QVector<double> keys)
         plotYData.remove(0, data.size());
     }
     if (replotActive) {
-        plot->graph(0)->setData(plotXData, plotYData, true);
+        setGraphLod(plot->graph(0), plotXData, plotYData);
+        lodShowFullRange();
         plot->yAxis->rescale(true);
         plot->xAxis->rescale(true);
+        lodRescaleDone();
         plot->replot();
         scatterReplotDataWithName();
     }
@@ -264,7 +374,7 @@ void Plot::setSecondGraphData(QVector<double> data, QVector<double> keys)
     if (plot->graphCount() < 2) return;
     xData2 = keys;
     yData2 = data;
-    plot->graph(1)->setData(keys, data, true);
+    setGraphLod(plot->graph(1), keys, data);
 }
 
 void Plot::appendData2(QVector<double> data, QVector<double> keys)
@@ -272,17 +382,21 @@ void Plot::appendData2(QVector<double> data, QVector<double> keys)
     if (plot->graphCount() < 2) return;
     xData2.append(keys);
     yData2.append(data);
-    plot->graph(1)->addData(keys, data);
+    appendGraphLod(plot->graph(1), keys, data);
+    lodShowFullRange();
     plot->yAxis->rescale(true);
     plot->xAxis->rescale(true);
+    lodRescaleDone();
     plot->replot();
 }
 
 void Plot::setGraphData(int graphIndex, QVector<double> data, QVector<double> keys)
 {
     if (graphIndex >= plot->graphCount()) return;
-    plot->graph(graphIndex)->setData(keys, data, true);
+    setGraphLod(plot->graph(graphIndex), keys, data);
+    lodShowFullRange();
     plot->rescaleAxes(true);
+    lodRescaleDone();
     plot->replot();
 }
 
@@ -305,7 +419,7 @@ void Plot::setGraphName(int graphIndex, QString name)
         plot->graph(graphIndex)->setName(name);
 }
 
-// ── Font setteri (runtime) ────────────────────────────────────────────────
+// ── Font setters (runtime) ────────────────────────────────────────────────
 
 void Plot::setAxisLabelFont(const QFont &font)
 {
@@ -420,26 +534,46 @@ void Plot::enableLegend(bool enable)
 void Plot::replotAll()
 {
     if (!xData.isEmpty())
-        plot->graph(0)->setData(xData, yData, true);
+        setGraphLod(plot->graph(0), xData, yData);
+    lodShowFullRange();
     plot->rescaleAxes(true);
+    lodRescaleDone();
     plot->replot();
 }
 
 void Plot::setGraphDataOnly(int graphIndex, QVector<double> data, QVector<double> keys)
 {
     if (graphIndex >= plot->graphCount()) return;
-    plot->graph(graphIndex)->setData(keys, data, true);
-    // bez rescale, bez replot
+    setGraphLod(plot->graph(graphIndex), keys, data);
+    // no rescale, no replot
+}
+
+void Plot::appendGraphDataOnly(int graphIndex, const QVector<double> &data, const QVector<double> &keys)
+{
+    if (graphIndex >= plot->graphCount()) return;
+    appendGraphLod(plot->graph(graphIndex), keys, data, false);
+}
+
+void Plot::refreshLive()
+{
+    if (!replotActive) return;
+    lodShowFullRange();
+    plot->rescaleAxes(true);
+    lodRescaleDone();
+    plot->replot(QCustomPlot::rpQueuedReplot);
 }
 
 void Plot::replotOnly()
 {
+    lodShowFullRange();
     plot->rescaleAxes(true);
+    lodRescaleDone();
     plot->replot();
 }
 
 void Plot::clearAllGraphs()
 {
+    lodFull.clear();
     while (plot->graphCount() > 0)
         plot->removeGraph(0);
 
@@ -455,8 +589,12 @@ void Plot::clearAllGraphs()
 
 void Plot::clear()
 {
-    if (plot->graphCount() > 0)
+    if (plot->graphCount() > 0) {
+        lodFull.remove(plot->graph(0));
         plot->graph(0)->data()->clear();
+    }
+    if (plot->graphCount() > 1)
+        lodFull.remove(plot->graph(1));
 
     if (plot2Enabled && plot->graphCount() > 1) {
         plot->graph(1)->data()->clear();
@@ -503,10 +641,12 @@ void Plot::onZoomOut()
 
 void Plot::onZoomExpand()
 {
-    plot->graph(0)->setData(xData, yData, true);
+    setGraphLod(plot->graph(0), xData, yData);
     plot->setInteraction(QCP::iRangeDrag, false);
     plot->setInteraction(QCP::iRangeZoom, false);
+    lodShowFullRange();
     plot->rescaleAxes(true);
+    lodRescaleDone();
     plot->setSelectionRectMode(QCP::srmZoom);
     plot->replot();
     setButtonStyle();
@@ -571,7 +711,7 @@ void Plot::onSaveGraph()
 
     if (filePath.isEmpty()) return;
 
-    // Deblje ose za export
+    // Thicker axes for export
     QPen thickPen(Qt::black, PLOT_AXIS_WIDTH);
     QPen oldXBase = plot->xAxis->basePen();
     QPen oldYBase = plot->yAxis->basePen();
@@ -595,7 +735,7 @@ void Plot::onSaveGraph()
         plot->savePng(filePath, 1920, 1080, 1.0, -1);
     }
 
-    // Vrati originalne penove
+    // Restore the original pens
     plot->xAxis->setBasePen(oldXBase);
     plot->yAxis->setBasePen(oldYBase);
     plot->xAxis->setTickPen(oldXTick);

@@ -1,113 +1,96 @@
-#include "Processing/Simulator/SimulatorContainer.h"
+#include "SimulatorContainer.h"
+
+#include <QFileInfo>
 #include <QDebug>
 
-SimulatorContainer::SimulatorContainer(
-    BatteryModel    *sharedBatteryModel,
-    PlatformCurrent *sharedPlatformCurrent,
-    TimeTable       *sharedTimeTable,
-    QObject *parent)
+SimulatorContainer::SimulatorContainer(algoType_e     timeTableInitialAlgo,
+                                       platformType_e platform,
+                                       QObject       *parent)
     : QObject(parent)
-    , batteryModel(sharedBatteryModel)
-    , platformCurr(sharedPlatformCurrent)
-    , timeTable(sharedTimeTable)
-    , timeS(0.0f)
-    , electricCharges{0.0, 0.0, 0.0}
-    , globalSampleIndex(0)
 {
     algoConfig_t config;
     config.periodMode = ALGO_PERIOD_FROM_FILE;
 
-    inputProcessing  = new SimulatorInput(this);
-    voltageEstimator = new VoltageEstimator(this);
-    socReference     = new SocReference(this);
-    batteryCurrGen   = new BatteryCurrentGenerator(this);
-    algo             = new Algo(K2, config, this);
-    noiseGenerator   = new NoiseGenerator(inputProcessing);
+    platformCurrent         = new PlatformCurrent(platform, this);
+    timeTable               = new TimeTable(timeTableInitialAlgo, this);
+    algo                    = new Algo(ALGO_TYPE_K2, config, this);   // BUG-2: timing algo always starts as K2
+    batteryCurrentGenerator = new BatteryCurrentGenerator(this);
+    voltageEstimator        = new VoltageEstimator(this);
 
-    // Output file is opened in loadFiles() after outputFilePath is set
-    outputFile   = nullptr;
-    outputStream = nullptr;
+    batteryCurrentGenerator->setAlgo(algo);
 
+    // Algo <-> PlatformCurrent
     connect(algo, &Algo::requestPlatformCurrent,
-            platformCurr, &PlatformCurrent::onPlatformCurrentRequested,
-            Qt::DirectConnection);
+            platformCurrent, &PlatformCurrent::onPlatformCurrentRequested, Qt::DirectConnection);
+    connect(platformCurrent, &PlatformCurrent::platformCurrentReady,
+            algo, &Algo::onPlatformCurrentReady, Qt::DirectConnection);
 
-    connect(platformCurr, &PlatformCurrent::platformCurrentReady,
-            algo, &Algo::onPlatformCurrentReady,
-            Qt::DirectConnection);
+    // Algo <-> TimeTable
+    connect(algo, &Algo::algoExecutionStarted,
+            timeTable, &TimeTable::onAlgoExecutionStarted, Qt::DirectConnection);
+    connect(timeTable, &TimeTable::algoDurationReady,
+            algo, &Algo::onAlgoDurationReady, Qt::DirectConnection);
 
-    connect(batteryCurrGen, &BatteryCurrentGenerator::batteryCurrentReady,
-            voltageEstimator, &VoltageEstimator::calculateTerminalVoltage,
-            Qt::DirectConnection);
+    // BatteryCurrentGenerator -> VoltageEstimator
+    connect(batteryCurrentGenerator, &BatteryCurrentGenerator::batteryCurrentReady,
+            voltageEstimator, &VoltageEstimator::calculateTerminalVoltage, Qt::DirectConnection);
 
-    connect(voltageEstimator, &VoltageEstimator::terminalVoltageCalculated,
-            this, [=](double vBat, float iSys, float iPlatform, double iBat, float soc) {
-                if (!offlineMode) {
-                    emit dataSample(timeS, vBat, iSys, iPlatform, iBat,
-                                    soc * 100.0f, lastValues.lastSoCIsys);
-                }
+    // VoltageEstimator -> online sample (must stay connected before Algo)
+    connect(voltageEstimator, &VoltageEstimator::terminalVoltageCalculated, this,
+            [this](double vBat, float iSys, float iPlatform, double iBat, float soc) {
+                if (offlineMode) return;
+                // BUG-8: socSystem is the value of the previous step
+                emit dataSample(timeS, vBat, iSys, iPlatform, iBat,
+                                soc * 100.0f, stepValues.socSystem);
             }, Qt::DirectConnection);
 
-    connect(algo, &Algo::getWitchAlgo,
-            timeTable, &TimeTable::onWitchAlgo,
-            Qt::DirectConnection);
-
-    connect(timeTable, &TimeTable::durationAlgo,
-            algo, &Algo::onAlgoDuration,
-            Qt::DirectConnection);
-
-    connect(algo, &Algo::flagStatusChanged, batteryCurrGen,
-            &BatteryCurrentGenerator::updateFlagFromAlgo,
-            Qt::DirectConnection);
-
+    // VoltageEstimator -> Algo processing
     connect(voltageEstimator, &VoltageEstimator::terminalVoltageCalculated,
-            algo, &Algo::onVoltageEstimatorDone,
-            Qt::DirectConnection);
+            algo, &Algo::onVoltageEstimatorDone, Qt::DirectConnection);
 }
 
 /*******************************************************************************
- * Helpers
+ * Output file
  ******************************************************************************/
-static QString algoToString(algoTimeTableDuration_e algo)
+bool SimulatorContainer::openOutputFile()
 {
-    switch(algo) {
-    case LP:             return "LP";
-    case K0:             return "K0";
-    case K2:             return "K2";
-    default:             return "UNKNOWN";
+    outputStream.reset();
+    outputFile = std::make_unique<QFile>(outputFilePath);
+
+    if (!outputFile->open(QIODevice::WriteOnly | QIODevice::Text)) {
+        qWarning() << "Cannot open output file:" << outputFile->errorString();
+        return false;
     }
+
+    outputStream = std::make_unique<QTextStream>(outputFile.get());
+    // BUG-3: AlgoDuration is in [us], not [ms]
+    *outputStream << "K,Flag[N,P,S],Ibat[A],Vbat[V],IPlat[A],SoCIsys[%],"
+                     "SoCIbat[%],WhichAlgo[Type],AlgoDuration[ms],"
+                     "ElectricChargeBattery[mAh],ElectricChargeSystem[mAh],"
+                     "ElectricChargeAlgo[mAh],SoCAlgo[%]\n";
+    return true;
 }
 
-static QString flagToString(current_flag_e flag)
+void SimulatorContainer::writeOutputRow(currentFlag_e flag, float iBat, double vBat, float iPlatform,
+                                        float socSystemPct, float socBatteryPct, algoType_e algo,
+                                        double chargeBattery, double chargeSystem, double chargeAlgo)
 {
-    switch(flag) {
-    case N:  return "N";
-    case P:  return "P";
-    case S:  return "S";
-    default: return "UNKNOWN";
-    }
-}
+    if (!outputStream) return;
 
-static void writeFileLine(QTextStream *stream, int k,
-                          current_flag_e flag, float iBat, double vBat,
-                          float iPlat, float socIsys, float soc,
-                          algoTimeTableDuration_e algoDuration,
-                          double qBat, double qSys, double qAlgo)
-{
-    if (!stream) return;
-    *stream << k                           << ","
-            << flagToString(flag)          << ","
-            << iBat                        << ","
-            << vBat                        << ","
-            << iPlat                       << ","
-            << socIsys                     << ","
-            << soc                         << ","
-            << algoToString(algoDuration)  << ","
-            << algoDuration                << ","
-            << qBat                        << ","
-            << qSys                        << ","
-            << qAlgo                       << "\n";
-    stream->flush();
+    *outputStream << sampleIndex                      << ","
+                  << currentFlagName(flag)            << ","
+                  << iBat                             << ","
+                  << vBat                             << ","
+                  << iPlatform                        << ","
+                  << socSystemPct                     << ","
+                  << socBatteryPct                    << ","
+                  << algoTypeName(algo)               << ","
+                  << TimeTable::totalDurationUs(algo) << ","
+                  << chargeBattery                    << ","
+                  << chargeSystem                     << ","
+                  << chargeAlgo                       << ","
+                  << this->algo->getSocOutput() * 100.0 << "\n";
+    outputStream->flush();
 }
 
 /*******************************************************************************
@@ -115,60 +98,50 @@ static void writeFileLine(QTextStream *stream, int k,
  ******************************************************************************/
 bool SimulatorContainer::loadFiles()
 {
-    if (paramsFilePath.isEmpty()  || ocvPolyFilePath.isEmpty() ||
-        ocvSocFilePath.isEmpty()  || currentFilePath.isEmpty() ||
-        noisePath.isEmpty()       || flagPath.isEmpty())
-    {
-        emit loadError("Not all file paths are set");
-        return false;
+    const QString *requiredPaths[] = { &paramsFilePath, &ocvPolyFilePath, &ocvSocFilePath,
+                                       &currentFilePath, &noiseFilePath, &flagsFilePath };
+    for (const QString *path : requiredPaths) {
+        if (path->isEmpty()) {
+            emit loadError("Not all file paths are set");
+            return false;
+        }
     }
 
-    // Open output file (path may have been set via setOutputPath)
-    if (outputFile) {
-        outputFile->close();
-        delete outputStream;
-        delete outputFile;
-    }
-    outputFile   = new QFile(outputFilePath);
-    outputStream = nullptr;
-    if (!outputFile->open(QIODevice::WriteOnly | QIODevice::Text)) {
-        qWarning() << "Cannot open output file:" << outputFile->errorString();
-    } else {
-        outputStream = new QTextStream(outputFile);
-        *outputStream << "K,Flag[N,P,S],Ibat[A],Vbat[V],IPlat[A],SoCIsys[%],"
-                         "SoCIbat[%],WhichAlgo[Type],AlgoDuration[ms],"
-                         "ElectricChargeBattery[mAh],ElectricChargeSystem[mAh],"
-                         "ElectricChargeAlgo[mAh]\n";
+    // The output CSV is opened by startOutput() when a simulation starts,
+    // so every run gets its own file.
+
+    struct loadStep_t {
+        bool (SimulatorInput::*load)(const QString &);
+        const QString &path;
+        const char    *error;
+        const char    *name;    // shown while loading
+    };
+    const loadStep_t loadSteps[] = {
+        { &SimulatorInput::loadParametersCSV,    paramsFilePath,  "Failed to load parameters",    "Parameters" },
+        { &SimulatorInput::loadOcvPolynomialCSV, ocvPolyFilePath, "Failed to load OCV poly",      "OCV poly"   },
+        { &SimulatorInput::loadOcvSocCurveCSV,   ocvSocFilePath,  "Failed to load OCV SoC curve", "OCV curve"  },
+        { &SimulatorInput::loadCurrentCSV,       currentFilePath, "Failed to load current CSV",   "Current"    },
+        { &SimulatorInput::loadNoiseCSV,         noiseFilePath,   "Failed to load noise CSV",     "Noise"      },
+        { &SimulatorInput::loadAlgoDynamicsCSV,  flagsFilePath,   "Failed to load flag CSV",      "Flags"      },
+    };
+    const int stepCount = int(sizeof(loadSteps) / sizeof(loadSteps[0]));
+    int       stepIndex = 0;
+    for (const loadStep_t &step : loadSteps) {
+        emit loadProgress(stepIndex++, stepCount,
+                          QString("%1: %2").arg(step.name, QFileInfo(step.path).fileName()));
+        if (!(input.*step.load)(step.path)) {
+            emit loadError(step.error);
+            return false;
+        }
     }
 
-    if (!inputProcessing->loadParametersCSV(paramsFilePath)) {
-        emit loadError("Failed to load parameters"); return false;
-    }
-    if (!inputProcessing->loadCoefcientsOcvPolyCSV(ocvPolyFilePath)) {
-        emit loadError("Failed to load OCV poly"); return false;
-    }
-    if (!inputProcessing->loadOcvCSV(ocvSocFilePath)) {
-        emit loadError("Failed to load OCV SoC curve"); return false;
-    }
-    if (!inputProcessing->loadCurrentCSV(currentFilePath)) {
-        emit loadError("Failed to load current CSV"); return false;
-    }
-    if (!inputProcessing->loadNoiseCSV(noisePath)) {
-        emit loadError("Failed to load noise CSV"); return false;
-    }
-    if (!inputProcessing->loadAlgoFlagsCSV(flagPath)) {
-        emit loadError("Failed to load flag CSV"); return false;
-    }
+    algo->setDynamics(input.getAlgoDynamics());
+    algo->setEstimatorAlgo(selectedAlgo);
+    batteryModel.init(input);
+    voltageEstimator->init(&batteryModel);
 
-    algo->setAlgoDynamics(inputProcessing->getAlgoFlags());
-    batteryModel->batteryModelInit(inputProcessing);
-    batteryCurrGen->setAlgo(algo);
-    voltageEstimator->voltageEstimatorInit(batteryModel);
-
-    algo->setAlgo(currentAlgo);
-
-    globalSampleIndex = 0;
-    electricCharges   = {0.0, 0.0, 0.0};
+    sampleIndex = 0;
+    charges     = {};
 
     emit loadSuccess();
     return true;
@@ -181,102 +154,70 @@ void SimulatorContainer::step()
 {
     if (isFinished()) return;
 
-    // Take current and time for every step from file
-    const auto &currVec = inputProcessing->getCurrent();
-    const auto &timeVec = inputProcessing->getTime();
+    const QVector<float> &currentMa = input.getCurrent();
+    const QVector<float> &timeMs    = input.getTime();
 
-    // Take noise per step
-    noiseParameters_e noise = noiseGenerator->getNoise(globalSampleIndex);
+    // True system current [A]. The noise is NOT added here any more: it is a
+    // measurement error and only the algorithms see it (Algo::onVoltageEstimatorDone).
+    double iSys = 0.0;
+    if (sampleIndex < currentMa.size())
+        iSys = currentMa[sampleIndex] / 1000.0;
+    algo->setMeasurementNoise(noiseGenerator.getNoise(sampleIndex));
 
-    double iSysA = 0.0;
-    if (globalSampleIndex < currVec.size())
-        iSysA = currVec[globalSampleIndex] / 1000.0;
+    if (sampleIndex < timeMs.size())
+        timeS = timeMs[sampleIndex] / 1000.0f;
 
-    // Superimpose the noise and current
-    iSysA += noise.currentNoise;
+    double socSystemPct = systemSocReference.integrate(iSys, SAMPLE_PERIOD_S) * 100.0;
 
-    // Take time in seconds
-    if (globalSampleIndex < timeVec.size())
-        timeS = timeVec[globalSampleIndex] / 1000.0f;
+    // Runs Algo pre-processing, VoltageEstimator and Algo processing
+    batteryCurrentGenerator->step(iSys);
 
-    double socIsysRef = socReference->calculateRefSoCIsys(iSysA, 0.01) * 100.0;
+    const batteryCurrents_t &currents = batteryCurrentGenerator->getCurrents();
+    double vBat          = voltageEstimator->getVoltages().vTerminal;
+    double socBatteryPct = batteryModel.getSoc() * 100.0;
 
-    // Take system current
-    double iSys = batteryCurrGen->getSystemCurrent(iSysA);
-
-    // Entering system current in BCG and run all simulators steps...
-    batteryCurrGen->getBcgParams(iSys);
-
-    // Take step parameters
-    double iBat      = batteryCurrGen->getIBat();
-    double vBat      = voltageEstimator->getVTerminal();
-    double soc       = batteryModel->getSoC() * 100.0;
-    //double soc       =  100.0 - algo->getQBath() * 100.0;
-    double iPlatform = batteryCurrGen->getIplatform();
-
-    // Take flag to write in a file
-    current_flag_e          outputFlag   = batteryCurrGen->getOutputFlag();
-
-    // Take algo duration
-    algoTimeTableDuration_e algoDuration = timeTable->getWhitchAlgo();
-
-    // Calculate time interval between 2 samples
+    // Cumulative electric charges [mAh]
     double dt = 0.0;
-    if (globalSampleIndex > 0 && globalSampleIndex < timeVec.size())
-        dt = (timeVec[globalSampleIndex] - timeVec[globalSampleIndex - 1]) / 1000.0;
+    if (sampleIndex > 0 && sampleIndex < timeMs.size())
+        dt = (timeMs[sampleIndex] - timeMs[sampleIndex - 1]) / 1000.0;
 
-    // Calculate cumulative electric charge
-    electricCharges.electricChargeBattery += (iBat  * dt) / 3.6;
-    electricCharges.electricChargeSystem  += (iSysA * dt) / 3.6;
-    electricCharges.electricChargeAlgo     = algo->getQBath();
+    charges.battery += (currents.iBat * dt) / MAH_TO_AS;
+    charges.system  += (iSys          * dt) / MAH_TO_AS;
+    charges.algo     = algo->getAlgoChargeMah();
 
-    // Write every sample in file
-    writeFileLine(outputStream,
-                  globalSampleIndex, outputFlag,
-                  iBat, vBat, iPlatform,
-                  socIsysRef, soc, algoDuration,
-                  algo->getQBath(),
-                  electricCharges.electricChargeSystem,
-                  electricCharges.electricChargeAlgo);
+    // BUG-3: the "battery charge" column gets the algo charge
+    writeOutputRow(batteryCurrentGenerator->getOutputFlag(),
+                   currents.iBat, vBat, currents.iPlatform,
+                   socSystemPct, socBatteryPct, timeTable->getLastAlgo(),
+                   algo->getAlgoChargeMah(), charges.system, charges.algo);
 
-    // Save last values
-    lastValues.lastIBat                  = iBat;
-    lastValues.lastVBat                  = vBat;
-    lastValues.lastISys                  = iSys;
-    lastValues.lastIPlatform             = iPlatform;
-    lastValues.lastSoC                   = soc;
-    lastValues.lastSoCIsys               = socIsysRef;
-    lastValues.lastElectricChargeBattery = electricCharges.electricChargeBattery;
-    lastValues.lastElectricChargeSystem  = electricCharges.electricChargeSystem;
-    lastValues.lastElectricChargeAlgo    = electricCharges.electricChargeAlgo;
-    lastValues.lastUserSocAlgoOutput     = algo->getAlgoSoCOutput();
+    stepValues.iBat       = currents.iBat;
+    stepValues.vBat       = vBat;
+    stepValues.iSys       = iSys;
+    stepValues.iPlatform  = currents.iPlatform;
+    stepValues.socBattery = socBatteryPct;
+    stepValues.socSystem  = socSystemPct;
+    stepValues.charge     = charges;
+    stepValues.algoSoc    = algo->getSocOutput();
+    stepValues.adaptiveStepAlgo = algo->getAdaptiveStepAlgo();
 
-    globalSampleIndex++;
+    sampleIndex++;
 }
 
 /*******************************************************************************
- * reset
+ * reset / isFinished
  ******************************************************************************/
-void SimulatorContainer::reset(double SocReference)
+void SimulatorContainer::reset(double initialSoc)
 {
-    globalSampleIndex = 0;
-    electricCharges   = {0.0, 0.0, 0.0};
-    voltageEstimator->voltageEstimatorInit(batteryModel);
-    socReference->socReferenceSet(SocReference);
-    socReference->setSocIsys(SocReference);
-    batteryModel->reset(SocReference);
-    algo->algoReset(SocReference);
+    sampleIndex = 0;
+    charges     = {};
+    voltageEstimator->init(&batteryModel);
+    systemSocReference.set(initialSoc);
+    batteryModel.reset(initialSoc);
+    algo->reset(initialSoc);
 }
 
-/*******************************************************************************
- * isFinished
- ******************************************************************************/
 bool SimulatorContainer::isFinished() const
 {
-    return globalSampleIndex >= inputProcessing->getNumberOfSamples();
-}
-
-void SimulatorContainer::setAlgoSelected(algoTimeTableDuration_e algo)
-{
-    currentAlgo = algo;
+    return sampleIndex >= getNumberOfSamples();
 }

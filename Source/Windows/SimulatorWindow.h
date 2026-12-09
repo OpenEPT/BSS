@@ -15,26 +15,26 @@ public:
     explicit SimulatorWnd(QWidget *parent = nullptr);
 
 private slots:
-    void onPlayClicked();   // reaguje kada klikneš Play
-    void onStopClicked();   // reaguje kada klikneš Stop
-    void onPauseClicked();  // reaguje kada klikneš Pause
-    void onLoadClicked();   // reaguje kada klikneš Load file
+    void onPlayClicked();   // called when Play is clicked
+    void onStopClicked();   // called when Stop is clicked
+    void onPauseClicked();  // called when Pause is clicked
+    void onLoadClicked();   // called when Load file is clicked
 
 signals:
-    void sigPlay();   // obavesti MainWindow da je Play kliknut
-    void sigStop();   // obavesti MainWindow da je Stop kliknut
-    void sigPause();  // obavesti MainWindow da je Pause kliknut
+    void sigPlay();   // tells MainWindow that Play was clicked
+    void sigStop();   // tells MainWindow that Stop was clicked
+    void sigPause();  // tells MainWindow that Pause was clicked
 
 private:
-    // Dugmad
+    // Buttons
     QPushButton *mPlayBtn;
     QPushButton *mStopBtn;
     QPushButton *mPauseBtn;
     QPushButton *mLoadBtn;
 
-    // Grafici
-    Plot *mCurrentPlot;   // graf struje
-    Plot *mVoltagePlot;   // graf napona
+    // Plots
+    Plot *mCurrentPlot;   // current plot
+    Plot *mVoltagePlot;   // voltage plot
 };
 
 #endif

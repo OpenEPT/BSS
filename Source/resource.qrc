@@ -1,6 +1,9 @@
 <RCC>
     <qresource prefix="/">
         <file>images/dischargeon.png</file>
+        <file>images/Simulator/configure.svg</file>
+        <file>images/Simulator/display_settings.svg</file>
+        <file>images/Simulator/log.svg</file>
         <file>images/pause.png</file>
         <file>images/play.png</file>
         <file>images/reload.png</file>
