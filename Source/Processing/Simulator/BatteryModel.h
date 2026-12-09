@@ -1,58 +1,38 @@
 #ifndef BATTERYMODEL_H
 #define BATTERYMODEL_H
 
-#include <QObject>
 #include <QVector>
+#include "SimulatorTypes.h"
+#include "SocReference.h"
 
-// Structs defined here - single source of truth
-typedef struct batteryParamaters_t {
-    int   region;
-    float dod;
-    float rSlow;
-    float cSlow;
-    float rFast;
-    float cFast;
-    float rInternal;
-    float rBorder;
-    float rAverage;
-} batteryParamaters_t;
-
-typedef struct ocvSocCurve_t {
-    float soc;
-    float ocv;
-} ocvSocCurve_t;
-
-// Forward declaration
 class SimulatorInput;
-class SocReference;
 
-class BatteryModel : public QObject
+/*******************************************************************************
+ * BatteryModel - battery SoC (coulomb counting), RC parameters by DoD and OCV.
+ ******************************************************************************/
+class BatteryModel
 {
-    Q_OBJECT
-
 public:
-    explicit BatteryModel(QObject *parent = nullptr);
+    void init(const SimulatorInput &input);
+    void reset(double initialSoc);
 
-    void                         batteryModelInit(SimulatorInput *input);
-    batteryParamaters_t          stepAndGetParams(float currA, float Ts);
-    void                         reset(double SocReference);
-    double                       getOcv()               const;
-    float                        getSoC()               const;
-    batteryParamaters_t          getCurrentParams()     const;
-    QVector<batteryParamaters_t> getBMParameters()      const;
-    QVector<double>              getBMPolynomCoefficients() const;
+    // Integrates the battery current and returns the RC parameters for the new SoC
+    batteryParameters_t stepAndGetParams(float currentA, float Ts);
 
-signals:
-    void loadError(const QString &message);
+    double getOcv() const;
+    float  getSoc() const { return static_cast<float>(socReference.get()); }
+
+    const batteryParameters_t          &getCurrentParams() const { return currentParams; }
+    const QVector<batteryParameters_t> &getParamsTable()   const { return paramsTable;   }
+    const QVector<double>              &getOcvPolynomial() const { return ocvPolynomial; }
 
 private:
-    SocReference                 *socReference;
-    SimulatorInput               *simulatorInput;
-    QVector<batteryParamaters_t>  lookupParams;
-    QVector<double>               lookupOcvPoly;
-    batteryParamaters_t           currentParams;
+    batteryParameters_t findParamsByDod(float dodPct) const;
 
-    batteryParamaters_t findParamsByDoD(float dodPct) const;
+    SocReference                 socReference;
+    QVector<batteryParameters_t> paramsTable;
+    QVector<double>              ocvPolynomial;
+    batteryParameters_t          currentParams = {};
 };
 
 #endif // BATTERYMODEL_H

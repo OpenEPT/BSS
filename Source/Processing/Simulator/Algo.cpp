@@ -1,288 +1,278 @@
 #include "Algo.h"
-#include "QDebug"
 
-
-Algo::Algo(algoTimeTableDuration_e whitchAlgo,
-           algoConfig_t config,
-           void *userInitParams,
-           QObject *p)
-    : QObject(p)
+Algo::Algo(algoType_e initialTimingAlgo, const algoConfig_t &config, QObject *parent)
+    : QObject(parent)
+    , config(config)
+    , timingAlgo(initialTimingAlgo)
 {
-    this->algo = whitchAlgo;
-    algoInit(config);
-    algoInitUser(userInitParams);
-}
-
-void Algo::algoInit(const algoConfig_t &config)
-{
-    algoConfig = config;
-}
-
-void Algo::algoInitUser(void *initiParams)
-{
+    // Placeholder start (1.0); every run calls reset(Initial SoC from the Config dialog)
     KALMAN0_Init(&k0);
     KALMAN_Init(&k2);
+    COULOMB_COUNTER_Init(&cc, 1.0f);
+    KALMAN_ADAPTIVE_Init(&adaptive, 1.0f);
 }
 
-void Algo::onPlatformCurrentReady(double currentA){
-    algoCurrentInfo.currentPlatform = currentA;
-}
-
-void Algo::setAlgoDynamics(const QVector<algoFlags_t>& flags) {
-    this->algoDynamics = flags;
-    currentDynIndex = 0;
-    remainingSteps = 0;
-}
-
-void Algo::algoReset(float socReference)
+void Algo::setDynamics(const QVector<algoDynamicsEntry_t> &dynamics)
 {
-    currentDynIndex    = 0;
-    remainingSteps     = 0;
-    ppSignalReady      = false;
-    veReady            = false;
-    fixedPeriodCounter = 0;
-    algoSocOutput      = socReference;
+    this->dynamics = dynamics;
+    dynamicsIndex  = 0;
 }
 
-/*********** Algo processing functions *******************/
+// Every estimator (CC, K0, K2, Adaptive) restarts from initialSoc.
+// BUG-11: algoChargeMah, algoPeriod, flags and the latch are still not reset here;
+// the GUI creates a new SimulatorContainer (and Algo) for every run, so they start clean.
+void Algo::reset(float initialSoc)
+{
+    dynamicsIndex       = 0;
+    fixedPeriodCounter  = 0;
+    processingRequested = false;
+    voltageReady        = false;
+    socOutput           = initialSoc;
+    iMeasSum            = 0.0;
+    iMeasCount          = 0;
+    platformAvgA        = 0.0f;
 
-algoCurrentInfo_t Algo::preProcessing(){
-    algoCurrentInfo_t algoCurrentInfo = preProcessingSystem();
+    // CC
+    COULOMB_COUNTER_Init(&cc, initialSoc);
+
+    // K0 / K2: Init loads P, Q, R and x from parameters_data.c (x = 1.0);
+    // the SoC state is then set to the configured initial SoC
+    KALMAN0_Init(&k0);
+    k0.x = initialSoc;
+    KALMAN_Init(&k2);
+    k2.x.data[0][0] = initialSoc;
+
+    // Adaptive (its own CC, K0 and K2)
+    KALMAN_ADAPTIVE_Init(&adaptive, initialSoc);
+    adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE;
+}
+
+/*******************************************************************************
+ * Phases
+ ******************************************************************************/
+algoCurrentInfo_t Algo::preProcessing()
+{
+    algoCurrentInfo_t info = preProcessingSystem();
     preProcessingUser();
-
-    return algoCurrentInfo;
+    return info;
 }
 
+void Algo::processing(double vBat, double iBat)
+{
+    const bool runUser = (currentFlag == CURRENT_FLAG_P);
 
-void Algo::processing(double vBat, double iBat){
-    processingSystem(iBat);
-
-    if (currentFlag == P){
-        processingUser(vBat, iBat);
+    if (isAdaptiveAlgo(estimatorAlgo)) {
+        // The adaptive method decides inside itself whether K0/K2 runs, so the
+        // duration (timingAlgo) is known only after the user part.
+        adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE;
+        if (runUser)
+            processingUser(vBat, iBat);
+        processingSystem();
+    } else {
+        processingSystem();
+        if (runUser)
+            processingUser(vBat, iBat);
     }
 
-    // Call Post Processing
     postProcessing();
 }
 
-
-void Algo::postProcessing(){
+void Algo::postProcessing()
+{
     postProcessingSystem();
     postProcessingUser();
 }
 
+/*******************************************************************************
+ * System part
+ ******************************************************************************/
 
-/*********** Algo System processing functions *******************/
-
-algoCurrentInfo_t Algo::preProcessingSystem()
+// Advances previousFlag/currentFlag by one sample
+void Algo::updateFlags()
 {
-    // Take every step current and previous flag
-    if (algoConfig.periodMode == ALGO_PERIOD_FIXED) {
+    if (config.periodMode == ALGO_PERIOD_FIXED) {
         previousFlag = currentFlag;
 
         fixedPeriodCounter++;
-
-        if (fixedPeriodCounter >= algoConfig.fixedPeriod) {
-            currentFlag        = P;
+        if (fixedPeriodCounter >= config.fixedPeriod) {
+            currentFlag        = CURRENT_FLAG_P;
             fixedPeriodCounter = 0;
         } else {
-            currentFlag = N;
+            currentFlag = CURRENT_FLAG_N;
         }
-    } else {
-        if (currentDynIndex < algoDynamics.size()) {
-            previousFlag = currentFlag;
-
-            currentFlag = algoDynamics[currentDynIndex].flag;
-
-            int algoType = algoDynamics[currentDynIndex].exe;
-            if (currentFlag == P && algoType > 0) {
-                algo = intToAlgoDuration(algoType);
-            }
-        }
+        return;
     }
-    // If latched - always output P regardless of what vector says
-    if (ppDone) {
 
-        if ((currentFlag != P && previousFlag == N) || (currentFlag != P)) {
+    // ALGO_PERIOD_FROM_FILE: when the file is exhausted the flags stay as they are
+    if (dynamicsIndex >= dynamics.size()) return;
+
+    previousFlag = currentFlag;
+    currentFlag  = dynamics[dynamicsIndex].flag;
+
+    int algoIndex = dynamics[dynamicsIndex].algoIndex;
+    if (currentFlag == CURRENT_FLAG_P && algoIndex > 0)
+        timingAlgo = algoTypeFromFileIndex(algoIndex);
+}
+
+algoCurrentInfo_t Algo::publishCurrentInfo(currentFlag_e flag)
+{
+    currentInfo.flag  = flag;
+    currentInfo.time += SAMPLE_PERIOD_S_F;
+    return currentInfo;
+}
+
+algoCurrentInfo_t Algo::preProcessingSystem()
+{
+    updateFlags();
+
+    // Cycle in progress: output stays P whatever the file says
+    if (cycleLatched) {
+        if (currentFlag != CURRENT_FLAG_P)
             algoPeriod++;
-        }
 
-        calculateExeTimeInProcessing = false;
-        algoCurrentInfo.flag = P;
-
-        algoCurrentInfo.time += 0.01f;
-        return algoCurrentInfo; // BCG request flag
+        requestDurationOnProcessing = false;
+        return publishCurrentInfo(CURRENT_FLAG_P);
     }
 
-    if ((currentFlag != P && previousFlag == P)) {
-
-        algoPeriod = 0;
-        lastFlag = previousFlag;
-
-        // TODO: Check when algo duration is bigger then Ts
-        //algoCurrentInfo.flag = lastFlag;
-        algoCurrentInfo.flag = currentFlag;
-
-        calculateExeTimeInProcessing = true;
-        ppDone = true;
-
-
-        algoCurrentInfo.time += 0.01f;
-        return algoCurrentInfo;
+    // Falling edge P -> not P
+    if (currentFlag != CURRENT_FLAG_P && previousFlag == CURRENT_FLAG_P) {
+        algoPeriod                  = 0;
+        requestDurationOnProcessing = true;
+        cycleLatched                = true;
+        return publishCurrentInfo(currentFlag);
     }
 
-    // P flag: self-latch and signal processing
-    if (currentFlag == P && !ppDone) {
-
-        calculateExeTimeInProcessing = true;
-        ppDone = true;
-        ppSignalReady = true;
-
-        algoState = ALGO_WAITING_VE;
-        algoStates.preprocessing = ALGO_PREPROCESSING_ACTIVE;
+    // Rising edge: start a new execution cycle
+    if (currentFlag == CURRENT_FLAG_P) {
+        requestDurationOnProcessing = true;
+        cycleLatched                = true;
+        processingRequested         = true;
 
         emit requestPlatformCurrent();
     }
-
-    if(currentFlag == N){
+    else if (currentFlag == CURRENT_FLAG_N) {
         algoPeriod++;
     }
-    lastFlag = currentFlag;
-    algoCurrentInfo.flag = ppDone ? P : currentFlag;
 
-
-    algoCurrentInfo.time += 0.01f;
-
-    return algoCurrentInfo;
+    return publishCurrentInfo(currentFlag);
 }
 
-void Algo::processingSystem(double iBat)
+void Algo::processingSystem()
 {
-    if (!ppSignalReady || !veReady) return;
+    if (!processingRequested || !voltageReady) return;
 
-    ppSignalReady = false;
-    veReady       = false;
-    algoStates.processing = ALGO_PROCESSING_RUNNING;
+    processingRequested = false;
+    voltageReady        = false;
 
-    if (calculateExeTimeInProcessing == true){
-        emit getWitchAlgo(algo);
-    }
+    if (requestDurationOnProcessing)
+        emit algoExecutionStarted(timingAlgo);   // -> TimeTable -> onAlgoDurationReady()
 }
-
 
 void Algo::postProcessingSystem()
 {
-    ppCounter++;
+    cycleCounter++;
 
-    qBath += (algoDurationPerSample * algoCurrentInfo.currentPlatform) / 3.6f; // [mAh]
+    algoChargeMah += (algoDurationS * currentInfo.currentPlatform) / MAH_TO_AS_F;
+    // Same charge, spread over the 10 ms step; the battery sees it in the next step
+    platformAvgA = (algoDurationS >= SAMPLE_PERIOD_S_F)
+                 ? static_cast<float>(currentInfo.currentPlatform)
+                 : static_cast<float>(currentInfo.currentPlatform) * algoDurationS / SAMPLE_PERIOD_S_F;
 
-    if(nextCycleResetAlgoPeriod){
-        nextCycleResetAlgoPeriod  = false;
-        if (currentFlag == P){
+    if (resetPeriodOnNextCycle) {
+        resetPeriodOnNextCycle = false;
+        if (currentFlag == CURRENT_FLAG_P)
             algoPeriod = 1;
-        }
     }
 
-    if (ppCounter >= ppCycles) {
+    // End of the execution cycle: release the latch
+    if (cycleCounter >= cyclesPerExecution) {
+        resetPeriodOnNextCycle = true;
+        cycleLatched           = false;
+        currentFlag            = CURRENT_FLAG_N;
 
-        nextCycleResetAlgoPeriod = true;;
-        ppDone                   = false;
-        currentFlag              = N;
-
-        ppCounter                 = 0;
-        ppCycles                  = 0;
-        algoDurationPerSample     = 0.0f;
-
-        emit preprocessingDone();
+        cycleCounter       = 0;
+        cyclesPerExecution = 0;
+        algoDurationS      = 0.0f;
     }
 
-    currentDynIndex++;
+    dynamicsIndex++;
 }
 
-
-/*********** Algo User processing functions *******************/
-void Algo::preProcessingUser(){}
-
+/*******************************************************************************
+ * User part
+ ******************************************************************************/
 void Algo::processingUser(double vBat, float iBat)
 {
-    int perf1 = 0;
+    int   perf        = 0;
+    float Ts          = algoPeriod * SAMPLE_PERIOD_S_F;
+    float capacityMah = BATTERY_CAPACITY_MAH;
 
-    float Ts   = algoPeriod * 0.01f;
-    float QmAh = 457.0f;
+    if (isAdaptiveAlgo(estimatorAlgo)) {
+        // One CC execution; Kalman K0/K2 runs only when CC asks for it.
+        AdaptiveStepResult r = KALMAN_ADAPTIVE_Step(&adaptive, iBat, vBat);
+        switch (r.regime) {
+        case ADAPTIVE_REGIME_LP_K0: adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE_CC_K0; break;
+        case ADAPTIVE_REGIME_LP_K2: adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE_CC_K2; break;
+        default:                    adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE_CC;    break;
+        }
+        timingAlgo = adaptiveStepAlgo;   // duration = what actually ran
+        socOutput  = r.soc;
+        return;
+    }
 
-    switch(currentAlgo)
-    {
-    case K0:{
-        KALMAN0_Predict(&k0, iBat, Ts, QmAh, &perf1);
-        algoSocOutput = KALMAN0_Update(&k0, iBat, vBat);
+    // K0/K2: average measured current since the previous run (see KALMAN_USE_AVERAGE_CURRENT)
+    float iKalman = iBat;
+    if (KALMAN_USE_AVERAGE_CURRENT && iMeasCount > 0)
+        iKalman = static_cast<float>(iMeasSum / iMeasCount);
+    iMeasSum   = 0.0;
+    iMeasCount = 0;
+
+    switch (algoEstimatorOf(estimatorAlgo)) {
+    case ALGO_TYPE_K0:
+        KALMAN0_Predict(&k0, iKalman, Ts, capacityMah, &perf);
+        socOutput = KALMAN0_Update(&k0, iBat, vBat);
         break;
-    }
-    case K2:{
-        KALMAN_Predict(&k2, iBat, Ts, QmAh, &perf1);
-        algoSocOutput = KALMAN_Update(&k2, iBat, vBat);
+
+    case ALGO_TYPE_K2:
+        KALMAN_Predict(&k2, iKalman, Ts, capacityMah, &perf);
+        socOutput = KALMAN_Update(&k2, iBat, vBat);
         break;
-    }
-    case LP:{
-        float dSoC = -(iBat * Ts) / (QmAh * 3.6f);
-        algoSocOutput += dSoC;
+
+    case ALGO_TYPE_CC:
+        socOutput = COULOMB_COUNTER_Step(&cc, iBat, Ts, capacityMah);
         break;
-    }
+
     default:
         break;
     }
 }
 
-
-void Algo::postProcessingUser(){}
-
-
-// Getters:
-double Algo::getQBath(){
-    return qBath;
-}
-
-/******************************* Slots *******************************/
-
-
-void Algo::onAlgoDuration(int duration)
+/*******************************************************************************
+ * Slots
+ ******************************************************************************/
+void Algo::onPlatformCurrentReady(double currentA)
 {
-    // duration [μs]
-    float T_algo = static_cast<float>(duration) / 1000000.0f; // μs → s
-    float Ts     = 0.01f; // 10[ms] -> 0.01s
-
-    algoDurationPerSample = T_algo; // [s]
-
-    if (T_algo <= Ts) {
-        ppCycles = 1;
-        return;
-    }
-
-    ppCycles = static_cast<int>(T_algo / Ts);
+    currentInfo.currentPlatform = currentA;
 }
 
 void Algo::onVoltageEstimatorDone(double vBat, float iSys, float iPlatform, float iBat, float soc)
 {
     Q_UNUSED(iSys) Q_UNUSED(iPlatform) Q_UNUSED(soc)
 
-    veReady = true;     // Set Vrdy
-    processing(vBat, iBat);       // Call processing system
+    voltageReady = true;
+    // The algorithm sees measured values, not the battery model's true ones
+    const float  iMeas = iBat * (1.0f + SENSOR_CURRENT_GAIN_ERR) + SENSOR_CURRENT_OFFSET_A
+                       + measNoise.currentNoise;
+    const double vMeas = vBat + measNoise.voltageNoise;
+    iMeasSum += iMeas;
+    iMeasCount++;
+    processing(vMeas, iMeas);
 }
 
-algoTimeTableDuration_e Algo::intToAlgoDuration(int index)
+void Algo::onAlgoDurationReady(int durationUs)
 {
-    switch(index) {
-    case 1:  return LP;
-    case 2:  return K0;
-    case 3:  return K2;
-    case 4:  return ADAPTIVE_LP;
-    case 5:  return ADAPTIVE_LP_K0;
-    case 6:  return ADAPTIVE_LP_K2;
-    default: return LP;
-    }
-}
+    float durationS = static_cast<float>(durationUs) / 1000000.0f;
 
-void Algo::setAlgo(algoTimeTableDuration_e algo)
-{
-    currentAlgo = algo;
+    algoDurationS      = durationS;
+    cyclesPerExecution = (durationS <= SAMPLE_PERIOD_S_F) ? 1 : static_cast<int>(durationS / SAMPLE_PERIOD_S_F);
 }
-

@@ -238,7 +238,7 @@ __attribute__((section(".kalman_parameters"))) = {
 // Filip: Modified
 
 const  float_point_t  PARAMETERS_KALMAN_INIT_SOC_VARIANCE
-__attribute__((section(".kalman_parameters"))) = 4.105065479374013e-13;
+__attribute__((section(".kalman_parameters"))) = 4.105065479374013e-12;
 
 // Kalman initial variances and state (DP model)
 // const  float_point_t  PARAMETERS_KALMAN_INIT_SOC_VARIANCE

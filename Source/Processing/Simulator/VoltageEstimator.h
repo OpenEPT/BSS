@@ -2,16 +2,13 @@
 #define VOLTAGEESTIMATOR_H
 
 #include <QObject>
-#include "BatteryModel.h"
+#include "SimulatorTypes.h"
 
-#define SAMPLING_PERIOD_S  0.01
+class BatteryModel;
 
-typedef struct voltagesEstimators_t {
-    double vSlow;
-    double vFast;
-    double vTerminal;
-} voltagesEstimators_t;
-
+/*******************************************************************************
+ * VoltageEstimator - terminal voltage from the 2RC battery model.
+ ******************************************************************************/
 class VoltageEstimator : public QObject
 {
     Q_OBJECT
@@ -19,26 +16,20 @@ class VoltageEstimator : public QObject
 public:
     explicit VoltageEstimator(QObject *parent = nullptr);
 
-    void   voltageEstimatorInit(BatteryModel *model);
+    // Sets the model and resets the RC voltages
+    void init(BatteryModel *model);
 
-    double getVTerminal() const;
-    double getVSlow()     const;
-    double getVFast()     const;
+    const terminalVoltages_t &getVoltages() const { return voltages; }
 
 public slots:
-    void calculateTerminalVoltage(float iSys, float iPlatform, float iBat, float Ts = SAMPLING_PERIOD_S);
+    void calculateTerminalVoltage(float iSys, float iPlatform, float iBat, float Ts = SAMPLE_PERIOD_S);
 
 signals:
-    void terminalVoltageCalculated(double vTerminal, float iSys, float iPlatform, double iBat, double soC);
+    void terminalVoltageCalculated(double vTerminal, float iSys, float iPlatform, double iBat, double soc);
 
 private:
-
-    // Inputs
-    BatteryModel *batteryModel;
-    float iBat;
-
-    // Outputs
-    voltagesEstimators_t voltage;
+    BatteryModel       *batteryModel = nullptr;
+    terminalVoltages_t  voltages;
 };
 
 #endif // VOLTAGEESTIMATOR_H

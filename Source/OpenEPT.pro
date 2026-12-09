@@ -53,7 +53,8 @@ SOURCES += \
     AlgoLibrary/Kalman/kalman.c \
     AlgoLibrary/Kalman/kalman0.c \
     #AlgoLibrary/Kalman/kalman_v2.c \
-    AlgoLibrary/Kalman/kalman_adaptive.c \
+    AlgoLibrary/Adaptive/adaptive.c \
+    AlgoLibrary/CoulombCounter/coulomb_counter.c \
     AlgoLibrary/LoadProfiler/load_profiler.c \
     AlgoLibrary/Profiler/profiler.c \
     AlgoLibrary/Operations/Matrix/matrix.c \
@@ -102,7 +103,8 @@ HEADERS += \
     Windows/WSSelection/selectworkspace.h \
     AlgoLibrary/Kalman/kalman.h \
     AlgoLibrary/Kalman/kalman0.h \
-    AlgoLibrary/Kalman/kalman_adaptive.h \
+    AlgoLibrary/Adaptive/adaptive.h \
+    AlgoLibrary/CoulombCounter/coulomb_counter.h \
     AlgoLibrary/Kalman/kalman_config.h \
     AlgoLibrary/LoadProfiler/load_profiler.h \
     AlgoLibrary/Profiler/profiler.h \

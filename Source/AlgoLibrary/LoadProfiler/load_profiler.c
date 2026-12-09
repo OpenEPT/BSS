@@ -10,7 +10,7 @@
  * Includes
  ******************************************************************************/
 #include "load_profiler.h"
-#include "../Kalman/kalman_adaptive.h"
+#include "../Adaptive/adaptive.h"
 
 /*******************************************************************************
  * Defines

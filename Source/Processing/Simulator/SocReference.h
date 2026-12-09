@@ -1,29 +1,23 @@
 #ifndef SOCREFERENCE_H
 #define SOCREFERENCE_H
 
-#include <QObject>
+#include "SimulatorTypes.h"
 
-#define BATTERY_CAPACITY_mAh 457.0f
-
-class SocReference : public QObject
+/*******************************************************************************
+ * SocReference - reference SoC by coulomb counting, clamped to [0, 1].
+ ******************************************************************************/
+class SocReference
 {
-    Q_OBJECT
-
 public:
-    explicit SocReference(QObject *parent = nullptr);
+    void   set(double soc) { this->soc = soc; }
+    double get() const     { return soc; }
 
-    void  socReferenceSet(double socReference);
-    void  setSocIsys(double socIsysCurrent);
-    double calculateRefSoC(double currA, double Ts);
-    double calculateRefSoCIsys(double currA, double Ts);
-    double getSoC()      const;
-    double getSocIsys()  const;
-    double getCapacity() const;
+    // Integrates current [A] over Ts [s] and returns the new SoC [0..1]
+    double integrate(double currentA, double Ts);
 
 private:
-    double soC;
-    double socIsys;
-    double capacity;
+    double soc        = 1.0;
+    double capacityAs = BATTERY_CAPACITY_MAH * MAH_TO_AS_F;   // float product, kept 1:1
 };
 
 #endif // SOCREFERENCE_H
