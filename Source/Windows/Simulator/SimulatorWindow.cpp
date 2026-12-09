@@ -23,7 +23,6 @@ namespace {
 
 // ── Paths ────────────────────────────────────────────────────────────────────
 const QString PROJECT_DIR = "/home/filip/Projects/Master";
-const QString ICON_DIR    = PROJECT_DIR + "/GUI/Documentation/img";
 const QString PARAMS_DIR  = PROJECT_DIR + "/Params";
 const QString INPUTS_DIR  = PARAMS_DIR + "/inputs";    // current/, battery/, noise/
 const QString FLAGS_DIR   = PARAMS_DIR + "/flags";     // <current name>/flags_<algo>.csv
@@ -33,9 +32,32 @@ const QString OUTPUT_DIR  = PARAMS_DIR + "/outputs";   // <date_time>_<current n
 constexpr int PLOT_MIN_HEIGHT      = 150;
 constexpr int TOOL_BUTTON_SIZE     = 30;
 constexpr int TOOL_TEXT_BUTTON_WIDTH = 80;
+constexpr int LOG_DIALOG_WIDTH       = 1000;
+constexpr int CONFIG_DIALOG_WIDTH    = 1150;
+constexpr int CONFIG_DIALOG_HEIGHT   = 800;
+constexpr int CONFIG_CONTROLS_WIDTH  = 300;
+constexpr int DISPLAY_DIALOG_WIDTH   = 480;
+constexpr int DISPLAY_DIALOG_HEIGHT  = 380;
+constexpr int LOG_DIALOG_HEIGHT      = 850;
+constexpr int RESULTS_FONT_SIZE      = 11;
+constexpr int RESULTS_ROW_HEIGHT     = 30;
+constexpr int RESULTS_SECTION_HEIGHT = 28;
 constexpr int TABLE_ROW_HEIGHT     = 28;
 constexpr int LED_BLINK_PERIOD_MS  = 500;
+
+// Shared look of the Config / Display Settings dialogs (same colors as Simulator Log)
+const QString DIALOG_STYLE =
+    "QGroupBox { font-weight: bold; border: 1px solid #cfd8e3; border-radius: 4px;"
+    "            margin-top: 24px; padding: 10px 8px 8px 8px; }"
+    "QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left;"
+    "                   left: 2px; top: 2px; color: #2c3e55; }"
+    "QGroupBox > * { font-weight: normal; }";   // title above the frame, contents normal
 constexpr int ONLINE_TIMER_1X_MS   = 10;
+const QList<int> SPEED_FACTORS     = { 1, 2, 5, 10, 50, 100 };   // online speed menu
+constexpr int LIVE_PLOT_PERIOD_MS  = 40;    // online plots refresh at 25 fps
+constexpr int LOAD_STEPS_PER_ALGO  = 6;     // input files per algo (SimulatorContainer::loadFiles)
+constexpr int LOAD_DIALOG_WIDTH    = 460;
+constexpr int PROGRESS_BAR_WIDTH   = 560;
 constexpr int COMPARE_LINE_WIDTH   = PLOT_LINE_WIDTH - 1;
 
 const QList<QColor> COMPARE_COLORS = {
@@ -238,9 +260,9 @@ void finalizeAnalysis(postSimulationAnalysis_t &a, int n)
 SimulatorWnd::SimulatorWnd(QWidget *parent)
     : QMainWindow(parent)
 {
-    simulatorContainer = new SimulatorContainer(ALGO_TYPE_K2, PLATFORM_ESP32, this);
-
     timer    = new QTimer(this);
+    livePlotTimer = new QTimer(this);
+    livePlotTimer->setInterval(LIVE_PLOT_PERIOD_MS);
     ledTimer = new QTimer(this);
     ledTimer->setInterval(LED_BLINK_PERIOD_MS);
     ledTimer->start();
@@ -253,21 +275,13 @@ SimulatorWnd::SimulatorWnd(QWidget *parent)
     connect(playBtn,               &QPushButton::clicked, this, &SimulatorWnd::onPlayClicked);
     connect(stopBtn,               &QPushButton::clicked, this, &SimulatorWnd::onStopClicked);
     connect(pauseBtn,              &QPushButton::clicked, this, &SimulatorWnd::onPauseClicked);
-    connect(speedUpBtn,            &QPushButton::clicked, this, &SimulatorWnd::onSpeedUpClicked);
     connect(configBtn,             &QToolButton::clicked, this, &SimulatorWnd::onConfigClicked);
     connect(logInfoBtn,            &QToolButton::clicked, this, &SimulatorWnd::onLogInfoClicked);
     connect(simulationSettingsBtn, &QToolButton::clicked, this, &SimulatorWnd::onSimulationSettingsClicked);
 
-    // Online simulation
-    connect(simulatorContainer, &SimulatorContainer::dataSample,
-            this, &SimulatorWnd::onOnlineDataSample, Qt::QueuedConnection);
-    connect(simulatorContainer, &SimulatorContainer::loadSuccess, this,
-            [this] { playBtn->setEnabled(true); });
-    connect(simulatorContainer, &SimulatorContainer::loadError, this,
-            [](const QString &msg) { qDebug() << "Load error:" << msg; });
-
     // Timers
     connect(timer,    &QTimer::timeout, this, &SimulatorWnd::onTimerTick);
+    connect(livePlotTimer, &QTimer::timeout, this, &SimulatorWnd::onLivePlotTimeout);
     connect(ledTimer, &QTimer::timeout, this, &SimulatorWnd::onLedTimerTimeout);
 
     connect(this, &SimulatorWnd::sigOpenOutputWindow, this, &SimulatorWnd::onOutputSimulationChecked);
@@ -287,21 +301,37 @@ void SimulatorWnd::createToolBar()
     stopBtn    = new QPushButton(style()->standardIcon(QStyle::SP_MediaStop),        "Stop");
     pauseBtn   = new QPushButton(style()->standardIcon(QStyle::SP_MediaPause),       "Pause");
     speedUpBtn = new QPushButton(style()->standardIcon(QStyle::SP_MediaSeekForward), "1x");
+    speedUpBtn->setToolTip("Simulation speed (online)");
+    QMenu *speedMenu = new QMenu(speedUpBtn);
+    speedActions = new QActionGroup(speedUpBtn);
+    speedActions->setExclusive(true);
+    for (int factor : SPEED_FACTORS) {
+        QAction *a = speedMenu->addAction(QString("%1x").arg(factor));
+        a->setData(factor);
+        a->setCheckable(true);
+        a->setChecked(factor == 1);
+        speedActions->addAction(a);
+        connect(a, &QAction::triggered, this, [this, factor]() { setSpeedFactor(factor); });
+    }
+    speedUpBtn->setMenu(speedMenu);
     for (QPushButton *btn : { playBtn, stopBtn, pauseBtn, speedUpBtn }) {
         btn->setMinimumWidth(TOOL_TEXT_BUTTON_WIDTH);
         btn->setFixedHeight(TOOL_BUTTON_SIZE);
         btn->setIconSize(QSize(16, 16));
     }
 
-    auto createToolButton = [this](const QString &iconFile) {
+    auto createToolButton = [this](const QString &iconFile, const QString &tip) {
         QToolButton *btn = new QToolButton(this);
-        btn->setIcon(QIcon(ICON_DIR + "/" + iconFile));
+        btn->setIcon(QIcon(":/images/Simulator/" + iconFile));
+        btn->setIconSize(QSize(20, 20));
+        btn->setToolTip(tip);
+        btn->setAutoRaise(true);
         btn->setFixedSize(TOOL_BUTTON_SIZE, TOOL_BUTTON_SIZE);
         return btn;
     };
-    configBtn             = createToolButton("conf.jpeg");
-    logInfoBtn            = createToolButton("info_button.png");
-    simulationSettingsBtn = createToolButton("simulation_config_icon.jpeg");
+    configBtn             = createToolButton("configure.svg",        "Configure");
+    logInfoBtn            = createToolButton("log.svg",              "Simulator log");
+    simulationSettingsBtn = createToolButton("display_settings.svg", "Simulation display settings");
 
     setToolBarEnabled(/*play*/ false, /*stop*/ false, /*pause*/ false, /*speedUp*/ false,
                       /*config*/ true, /*logInfo*/ false, /*simulationSettings*/ false);
@@ -383,9 +413,11 @@ void SimulatorWnd::createStatusBar()
     progressBar = new QProgressBar(this);
     progressBar->setRange(0, 100);
     progressBar->setValue(0);
-    progressBar->setFixedWidth(400);
+    progressBar->setFixedWidth(PROGRESS_BAR_WIDTH);
     progressBar->setFixedHeight(25);
     progressBar->setTextVisible(true);
+    progressBar->setAlignment(Qt::AlignCenter);
+    progressBar->setFormat("Ready");
 
     ledConfigLabel->setFixedSize(16, 16);
     ledPlaySimulationLabel->setFixedSize(16, 16);
@@ -473,48 +505,93 @@ void SimulatorWnd::onConfigClicked()
 {
     std::unique_ptr<QDialog> dialog(new QDialog(this));
     dialog->setWindowTitle("Config");
-    dialog->resize(800, 600);
+    dialog->resize(CONFIG_DIALOG_WIDTH, CONFIG_DIALOG_HEIGHT);
+    dialog->setSizeGripEnabled(true);
+    dialog->setStyleSheet(DIALOG_STYLE);
 
-    // ── Graphics: one checkbox per plot dock ─────────────────────────────────
-    const QStringList dockLabels = { "Show Current Battery", "Show Current System",
-                                     "Show Current Platform", "Show Voltage", "Show SoC" };
+    // ── Simulation: analysis mode and SoC range ──────────────────────────────
+    QRadioButton *onlineRadio  = new QRadioButton("Online (live, all algorithms)");
+    QRadioButton *offlineRadio = new QRadioButton("Offline (all algorithms, compare)");
+    QButtonGroup *analysisBtnGroup = new QButtonGroup(dialog.get());
+    analysisBtnGroup->addButton(onlineRadio);
+    analysisBtnGroup->addButton(offlineRadio);
+    offlineRadio->setChecked(true);
+
+    auto createSocSpinBox = [](double valuePct) {
+        QDoubleSpinBox *spin = new QDoubleSpinBox();
+        spin->setRange(0.0, 100.0);
+        spin->setValue(valuePct);
+        spin->setSuffix(" %");
+        spin->setDecimals(1);
+        spin->setFixedWidth(100);
+        return spin;
+    };
+    QDoubleSpinBox *initSocSpin = createSocSpinBox(initialSoC * 100.0);
+    QDoubleSpinBox *endSocSpin  = createSocSpinBox(endSoC * 100.0);
+    initSocSpin->setToolTip("SoC the battery and all algorithms start from");
+    endSocSpin->setToolTip("Simulation stops when the battery reaches this SoC");
+
+    QVBoxLayout *modeLayout = new QVBoxLayout();
+    modeLayout->setSpacing(4);
+    modeLayout->addWidget(onlineRadio);
+    modeLayout->addWidget(offlineRadio);
+
+    QFormLayout *simulationForm = new QFormLayout();
+    simulationForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    simulationForm->setHorizontalSpacing(12);
+    simulationForm->setVerticalSpacing(8);
+    simulationForm->addRow("Analysis:",    modeLayout);
+    simulationForm->addRow("Initial SoC:", initSocSpin);
+    simulationForm->addRow("End SoC:",     endSocSpin);
+
+    QGroupBox *simulationGroup = new QGroupBox("Simulation");
+    simulationGroup->setLayout(simulationForm);
+
+    // ── Plots: one checkbox per plot dock ────────────────────────────────────
+    const QStringList dockLabels = { "Battery current", "System current",
+                                     "Platform current", "Battery voltage", "SoC" };
     const QList<QDockWidget *> docks = plotDocks();
 
-    QGroupBox   *graphicsGroup  = new QGroupBox("Choose Graphics");
-    QVBoxLayout *graphicsLayout = new QVBoxLayout();
+    QGridLayout *plotsLayout = new QGridLayout();
+    plotsLayout->setHorizontalSpacing(16);
+    plotsLayout->setVerticalSpacing(6);
     QList<QCheckBox *> dockCheckBoxes;
     for (int i = 0; i < docks.size(); i++) {
         QCheckBox *cb = new QCheckBox(dockLabels[i]);
         cb->setChecked(docks[i]->isVisible());
-        graphicsLayout->addWidget(cb);
+        plotsLayout->addWidget(cb, i % 3, i / 3);
         dockCheckBoxes << cb;
     }
-    graphicsGroup->setLayout(graphicsLayout);
+    plotsLayout->setRowStretch(3, 1);
+
+    QGroupBox *plotsGroup = new QGroupBox("Plots");
+    plotsGroup->setLayout(plotsLayout);
 
     // ── Input files ──────────────────────────────────────────────────────────
-    // Each button opens a file dialog. The default path is used only until a
-    // file is picked; after that the last choice is remembered between dialogs.
+    // The default path is used only until a file is picked; after that the
+    // last choice is remembered between dialogs.
     // Flags are not picked here: each algo reads FLAGS_DIR/flags_<algo>.csv.
     struct fileRow_t { const char *label; QString *path; QString defaultPath; QLineEdit *edit; };
     fileRow_t fileRows[] = {
-        { "Current", &currentPath,    INPUTS_DIR + "/current/realistic_seed1_97min.csv",           nullptr },
-        { "Poly",    &ocvPolyPath,    INPUTS_DIR + "/battery/ocv_poly_10.csv",                nullptr },
-        { "OCV",     &ocvSocPath,     INPUTS_DIR + "/battery/ocv.csv",                        nullptr },
-        { "Params",  &parametersPath, INPUTS_DIR + "/battery/parameters.csv",                 nullptr },
-        { "Noise",   &noisePath,      INPUTS_DIR + "/noise/realistic_seed1_97min.csv",             nullptr },
+        { "Current",    &currentPath,    INPUTS_DIR + "/current/realistic_seed1_97min.csv", nullptr },
+        { "OCV poly",   &ocvPolyPath,    INPUTS_DIR + "/battery/ocv_poly_10.csv",           nullptr },
+        { "OCV",        &ocvSocPath,     INPUTS_DIR + "/battery/ocv.csv",                   nullptr },
+        { "Parameters", &parametersPath, INPUTS_DIR + "/battery/parameters.csv",            nullptr },
+        { "Noise",      &noisePath,      INPUTS_DIR + "/noise/realistic_seed1_97min.csv",   nullptr },
     };
 
-    QGroupBox   *inputFilesGroup  = new QGroupBox("Choose Files");
-    QVBoxLayout *inputFilesLayout = new QVBoxLayout();
-    inputFilesGroup->setFixedWidth(600);
-    inputFilesLayout->setSpacing(6);
-    inputFilesLayout->setContentsMargins(8, 8, 8, 8);
+    QGridLayout *filesGrid = new QGridLayout();
+    filesGrid->setHorizontalSpacing(8);
+    filesGrid->setVerticalSpacing(6);
+    filesGrid->setColumnStretch(1, 1);
+    int fileRowIdx = 0;
     for (fileRow_t &file : fileRows) {
         file.edit = new QLineEdit(file.path->isEmpty() ? file.defaultPath : *file.path);
         file.edit->setReadOnly(true);
         file.edit->setToolTip(file.edit->text());
+        file.edit->setCursorPosition(0);
 
-        QPushButton *pickBtn = new QPushButton(file.label);
+        QPushButton *pickBtn = new QPushButton(style()->standardIcon(QStyle::SP_DirOpenIcon), "Browse...");
         QLineEdit   *edit    = file.edit;
         const QString title  = QString("Select %1 file").arg(file.label);
         connect(pickBtn, &QPushButton::clicked, dialog.get(), [=, dlg = dialog.get()]() {
@@ -525,14 +602,14 @@ void SimulatorWnd::onConfigClicked()
             edit->setToolTip(picked);
         });
 
-        QHBoxLayout *row = new QHBoxLayout();
-        row->setContentsMargins(4, 2, 4, 2);
-        row->addWidget(pickBtn);
-        row->addWidget(file.edit);
-        inputFilesLayout->addLayout(row);
-        inputFilesLayout->addStretch();
+        filesGrid->addWidget(new QLabel(QString(file.label) + ":"), fileRowIdx, 0, Qt::AlignRight);
+        filesGrid->addWidget(file.edit, fileRowIdx, 1);
+        filesGrid->addWidget(pickBtn,   fileRowIdx, 2);
+        fileRowIdx++;
     }
-    inputFilesGroup->setLayout(inputFilesLayout);
+
+    QGroupBox *inputFilesGroup = new QGroupBox("Input Files");
+    inputFilesGroup->setLayout(filesGrid);
 
     // Picking a current also picks its own noise (inputs/noise/<current name>.csv,
     // written by make_current.py / make_noise.py) when that file exists.
@@ -548,53 +625,13 @@ void SimulatorWnd::onConfigClicked()
         });
     }
 
-    // ── Analysis mode ────────────────────────────────────────────────────────
-    QGroupBox    *analysisGroup  = new QGroupBox("Choose Analysis");
-    QVBoxLayout  *analysisLayout = new QVBoxLayout();
-    QRadioButton *onlineRadio    = new QRadioButton("Online Analysis");
-    QRadioButton *offlineRadio   = new QRadioButton("Offline Analysis");
-    QButtonGroup *analysisBtnGroup = new QButtonGroup(dialog.get());
-    analysisBtnGroup->addButton(onlineRadio);
-    analysisBtnGroup->addButton(offlineRadio);
-    offlineRadio->setChecked(true);
-    analysisLayout->addWidget(onlineRadio);
-    analysisLayout->addWidget(offlineRadio);
-    analysisGroup->setLayout(analysisLayout);
-
-    // ── SoC settings ─────────────────────────────────────────────────────────
-    auto createSocSpinBox = [](double valuePct) {
-        QDoubleSpinBox *spin = new QDoubleSpinBox();
-        spin->setRange(0.0, 100.0);
-        spin->setValue(valuePct);
-        spin->setSuffix(" %");
-        spin->setDecimals(1);
-        spin->setFixedWidth(80);
-        return spin;
-    };
-    QDoubleSpinBox *initSocSpin = createSocSpinBox(initialSoC * 100.0);
-    QDoubleSpinBox *endSocSpin  = createSocSpinBox(endSoC * 100.0);
-
-    QGroupBox   *socGroup  = new QGroupBox("SoC Settings");
-    QVBoxLayout *socLayout = new QVBoxLayout();
-    socLayout->setSpacing(6);
-    socLayout->setContentsMargins(8, 8, 8, 8);
-    for (auto [label, spin] : { std::pair<const char *, QDoubleSpinBox *>{ "Initial SoC:", initSocSpin },
-                                std::pair<const char *, QDoubleSpinBox *>{ "End SoC:",     endSocSpin  } }) {
-        QHBoxLayout *row = new QHBoxLayout();
-        row->addWidget(new QLabel(label));
-        row->addWidget(spin);
-        socLayout->addLayout(row);
-    }
-    socLayout->addStretch();
-    socGroup->setLayout(socLayout);
-
-    // ── Algo configuration: controls left, table right ───────────────────────
+    // ── Algorithms: controls left, table right ───────────────────────────────
     QComboBox   *algoCombo     = new QComboBox();
     QComboBox   *platformCombo = new QComboBox();
     QComboBox   *modeCombo     = new QComboBox();
     QSpinBox    *periodSpin    = new QSpinBox();
     QComboBox   *batteryCombo  = new QComboBox();
-    QPushButton *addBtn        = new QPushButton("+ Add");
+    QPushButton *addBtn        = new QPushButton("Add to list  →");
 
     for (const algoChoice_t &choice : ALGO_CHOICES)
         algoCombo->addItem(choice.label, (int)choice.algo);
@@ -607,49 +644,58 @@ void SimulatorWnd::onConfigClicked()
 
     periodSpin->setRange(1, 100000);
     periodSpin->setValue(100);
+    periodSpin->setSuffix(" samples");
     periodSpin->setEnabled(false);
-    addBtn->setFixedWidth(80);
+    periodSpin->setToolTip("Used only when Mode is fixed period");
 
     connect(modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [=]() {
         periodSpin->setEnabled(modeCombo->currentData().toInt() == ALGO_PERIOD_FIXED);
     });
 
-    QGridLayout *controlsGrid = new QGridLayout();
-    controlsGrid->setSpacing(6);
-    const std::pair<const char *, QWidget *> controls[] = {
-        { "Algo:", algoCombo }, { "Platform:", platformCombo }, { "Mode:", modeCombo },
-        { "Period [samples]:", periodSpin }, { "Battery:", batteryCombo },
-    };
-    int gridRow = 0;
-    for (const auto &[label, widget] : controls) {
-        controlsGrid->addWidget(new QLabel(label), gridRow, 0, Qt::AlignRight);
-        controlsGrid->addWidget(widget,            gridRow, 1);
-        gridRow++;
-    }
-    controlsGrid->addWidget(addBtn, gridRow, 1, Qt::AlignLeft);
-    controlsGrid->setColumnStretch(1, 1);
-    controlsGrid->setRowStretch(gridRow + 1, 1);   // push controls up
+    QFormLayout *controlsForm = new QFormLayout();
+    controlsForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    controlsForm->setHorizontalSpacing(10);
+    controlsForm->setVerticalSpacing(8);
+    controlsForm->addRow("Algorithm:", algoCombo);
+    controlsForm->addRow("Platform:",  platformCombo);
+    controlsForm->addRow("Mode:",      modeCombo);
+    controlsForm->addRow("Period:",    periodSpin);
+    controlsForm->addRow("Battery:",   batteryCombo);
+    controlsForm->addRow("",           addBtn);
 
     QWidget *controlsWidget = new QWidget();
-    controlsWidget->setLayout(controlsGrid);
-    controlsWidget->setFixedWidth(280);
+    QVBoxLayout *controlsOuter = new QVBoxLayout(controlsWidget);
+    controlsOuter->setContentsMargins(0, 0, 0, 0);
+    controlsOuter->addLayout(controlsForm);
+    controlsOuter->addStretch();
+    controlsWidget->setFixedWidth(CONFIG_CONTROLS_WIDTH);
 
     QTableWidget *algoTable = new QTableWidget(0, ALGO_TABLE_COL_COUNT);
-    algoTable->setHorizontalHeaderLabels({"Algo", "Platform", "Mode", "Period [samples]", "Battery"});
+    algoTable->setHorizontalHeaderLabels({"Algorithm", "Platform", "Mode", "Period [samples]", "Battery"});
     algoTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     algoTable->verticalHeader()->setVisible(true);
+    algoTable->verticalHeader()->setDefaultAlignment(Qt::AlignCenter);
     algoTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     algoTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     algoTable->setAlternatingRowColors(true);
-    algoTable->setShowGrid(true);
+    algoTable->setShowGrid(false);
     algoTable->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     algoTable->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
 
     for (const algoTableRow_t &row : savedAlgoTableRows)
         appendAlgoTableRow(algoTable, row);
 
-    QPushButton *removeBtn = new QPushButton("Remove Selected");
-    removeBtn->setFixedHeight(TABLE_ROW_HEIGHT);
+    QPushButton *removeBtn = new QPushButton(style()->standardIcon(QStyle::SP_TrashIcon), "Remove selected");
+    QPushButton *clearBtn  = new QPushButton("Clear all");
+    QLabel      *countLabel = new QLabel();
+    auto updateAlgoCount = [=]() {
+        const int n = algoTable->rowCount();
+        countLabel->setText(n == 0 ? "No algorithms - add at least one"
+                                   : QString("%1 algorithm%2 to simulate").arg(n).arg(n == 1 ? "" : "s"));
+        removeBtn->setEnabled(n > 0);
+        clearBtn->setEnabled(n > 0);
+    };
+    updateAlgoCount();
 
     connect(addBtn, &QPushButton::clicked, [=]() {
         algoTableRow_t row;
@@ -659,6 +705,7 @@ void SimulatorWnd::onConfigClicked()
         row.period     = periodSpin->value();
         row.batteryMah = batteryCombo->currentData().toInt();
         appendAlgoTableRow(algoTable, row);
+        updateAlgoCount();
     });
 
     connect(removeBtn, &QPushButton::clicked, [=]() {
@@ -669,39 +716,52 @@ void SimulatorWnd::onConfigClicked()
         std::sort(rows.rbegin(), rows.rend());   // remove from the bottom up
         for (int r : rows)
             algoTable->removeRow(r);
+        updateAlgoCount();
     });
+
+    connect(clearBtn, &QPushButton::clicked, [=]() {
+        algoTable->setRowCount(0);
+        updateAlgoCount();
+    });
+
+    QHBoxLayout *tableButtons = new QHBoxLayout();
+    tableButtons->addWidget(countLabel);
+    tableButtons->addStretch();
+    tableButtons->addWidget(removeBtn);
+    tableButtons->addWidget(clearBtn);
 
     QVBoxLayout *tableLayout = new QVBoxLayout();
     tableLayout->addWidget(algoTable, 1);
-    tableLayout->addWidget(removeBtn);
+    tableLayout->addLayout(tableButtons);
 
-    QGroupBox   *algoConfigGroup  = new QGroupBox("Algo Configuration");
+    QGroupBox   *algoConfigGroup  = new QGroupBox("Algorithms");
     QHBoxLayout *algoConfigLayout = new QHBoxLayout();
-    algoConfigLayout->setSpacing(8);
-    algoConfigLayout->setContentsMargins(8, 8, 8, 8);
+    algoConfigLayout->setSpacing(16);
     algoConfigLayout->addWidget(controlsWidget);
     algoConfigLayout->addLayout(tableLayout, 1);
     algoConfigGroup->setLayout(algoConfigLayout);
 
-    // ── Main layout: settings on top, algo configuration below ───────────────
+    // ── Main layout ──────────────────────────────────────────────────────────
+    //   Simulation | Plots
+    //   Input Files
+    //   Algorithms
     QHBoxLayout *topLayout = new QHBoxLayout();
-    topLayout->addWidget(graphicsGroup,   1);
-    topLayout->addWidget(inputFilesGroup, 3);
-    topLayout->addWidget(analysisGroup,   1);
-    topLayout->addWidget(socGroup,        1);
+    topLayout->setSpacing(12);
+    topLayout->addWidget(simulationGroup, 3);
+    topLayout->addWidget(plotsGroup,      2);
 
     QDialogButtonBox *okCancel = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    okCancel->button(QDialogButtonBox::Ok)->setText("Apply");
     connect(okCancel, &QDialogButtonBox::accepted, dialog.get(), &QDialog::accept);
     connect(okCancel, &QDialogButtonBox::rejected, dialog.get(), &QDialog::reject);
-    QHBoxLayout *buttonLayout = new QHBoxLayout();
-    buttonLayout->addStretch();
-    buttonLayout->addWidget(okCancel);
 
     QVBoxLayout *mainLayout = new QVBoxLayout(dialog.get());
+    mainLayout->setSpacing(12);
+    mainLayout->setContentsMargins(14, 10, 14, 12);
     mainLayout->addLayout(topLayout);
+    mainLayout->addWidget(inputFilesGroup);
     mainLayout->addWidget(algoConfigGroup, 1);
-    mainLayout->addStretch(0);
-    mainLayout->addLayout(buttonLayout);
+    mainLayout->addWidget(okCancel);
 
     if (dialog->exec() != QDialog::Accepted) return;
 
@@ -762,49 +822,158 @@ void SimulatorWnd::onConfigClicked()
     voltagePlot->clear();
     socPlot->clear();
 
-    if (!isOfflineMode) {
-        // Online mode simulates only the first table row
-        const algoTableRow_t &row = rows.first();
+    // One container per table row, each with its own model objects.
+    // Online: all step together on the timer. Offline: each runs in its own thread.
+    for (const algoTableRow_t &row : rows) {
+        algoTab_t tab;
+        tab.algo         = row.algo;
+        tab.platform     = row.platform;
+        tab.algoName     = algoDisplayName(row.algo);
+        tab.platformName = platformName(row.platform);
+        tab.container    = new SimulatorContainer(row.algo, row.platform, this);
 
-        flagsPath = algoFlagsPath(row.algo, currentPath);
-        configureContainer(simulatorContainer, row, flagsPath, false);
-        simulatorContainer->loadFiles();
-        simulatorContainer->reset(initialSoC);
+        configureContainer(tab.container, row, algoFlagsPath(row.algo, currentPath), isOfflineMode);
 
-        speedUpBtn->setEnabled(false);
-        speedUpBtn->setText("1x");
-        timerPeriodMs = ONLINE_TIMER_1X_MS;
+        connect(tab.container, &SimulatorContainer::loadError, this,
+                [](const QString &msg) { qDebug() << "Load error:" << msg; });
+
+        algoTabs.append(tab);
     }
-    else {
-        // One container per table row, each with its own model objects (threads)
-        for (const algoTableRow_t &row : rows) {
-            algoTab_t tab;
-            tab.algo         = row.algo;
-            tab.platform     = row.platform;
-            tab.algoName     = algoDisplayName(row.algo);
-            tab.platformName = platformName(row.platform);
-            tab.container    = new SimulatorContainer(row.algo, row.platform, this);
 
-            configureContainer(tab.container, row, algoFlagsPath(row.algo, currentPath), true);
+    if (!loadAlgoTabsWithProgress()) {
+        QMessageBox::warning(this, "Loading failed",
+                             "Loading the input files failed, see the Log Console for details.");
+        return;
+    }
 
-            connect(tab.container, &SimulatorContainer::loadError, this,
-                    [](const QString &msg) { qDebug() << "Load error:" << msg; });
-
-            algoTabs.append(tab);
-        }
-
-        for (algoTab_t &tab : algoTabs) {
-            if (!tab.container->loadFiles()) return;
-            tab.container->reset(initialSoC);
-        }
-
-        speedUpBtn->setEnabled(false);
+    speedUpBtn->setEnabled(false);
+    if (isOfflineMode) {
         speedUpBtn->setText("Offline");
+    } else {
+        timerPeriodMs = ONLINE_TIMER_1X_MS;
+        setSpeedFactor(1);
+        setupOnlineGraphs();
     }
 
     playBtn->setEnabled(true);
     setLed(ledConfigLabel, LED_GREEN);
     statusConfigLabel->setText("Configured");
+}
+
+/*******************************************************************************
+ * Run progress in the status bar
+ *   "42%   sim 01:23:10 / 04:51:40   elapsed 0:12   ~0:16 left"
+ ******************************************************************************/
+namespace {
+QString formatClock(double seconds, bool alwaysHours)
+{
+    const int total = std::max(0, (int)std::lround(seconds));
+    const int h = total / 3600, m = (total / 60) % 60, s = total % 60;
+    if (h > 0 || alwaysHours)
+        return QString("%1:%2:%3").arg(h, 2, 10, QChar('0')).arg(m, 2, 10, QChar('0')).arg(s, 2, 10, QChar('0'));
+    return QString("%1:%2").arg(m).arg(s, 2, 10, QChar('0'));
+}
+}
+
+/* How far a run is: by samples, or by SoC when End SoC is reached earlier. */
+double SimulatorWnd::runFractionOf(const SimulatorContainer *c, int sample) const
+{
+    const int    n        = c->getNumberOfSamples();
+    const double bySample = (n > 0) ? double(sample) / n : 0.0;
+    const double socRange = (initialSoC - endSoC) * 100.0;
+    const double bySoc    = (socRange > 0.0)
+                                ? (initialSoC * 100.0 - c->getStepValues().socBattery) / socRange : 0.0;
+    return std::clamp(std::max(bySample, bySoc), 0.0, 1.0);
+}
+
+void SimulatorWnd::startRunProgress()
+{
+    runClock.start();
+    pausedMs         = 0;
+    runFraction      = 0.0;
+    runSimTimeS      = 0.0;
+    runTotalSimTimeS = algoTabs.isEmpty() ? 0.0
+                     : algoTabs[0].container->getNumberOfSamples() * SAMPLE_PERIOD_S;
+    updateRunProgress(0.0, 0.0);
+}
+
+void SimulatorWnd::updateRunProgress(double fraction, double simTimeS)
+{
+    runFraction = fraction;
+    runSimTimeS = simTimeS;
+
+    const double elapsedS = (runClock.elapsed() - pausedMs) / 1000.0;
+    QString text = QString("%p%   sim %1 / %2   elapsed %3")
+                       .arg(formatClock(simTimeS, true), formatClock(runTotalSimTimeS, true),
+                            formatClock(elapsedS, false));
+    if (fraction > 0.002 && elapsedS > 2.0)   // enough to estimate the rate
+        text += QString("   ~%1 left").arg(formatClock(elapsedS * (1.0 - fraction) / fraction, false));
+    else
+        text += "   estimating...";
+
+    progressBar->setFormat(text);
+    progressBar->setValue((int)(fraction * 100.0));
+}
+
+void SimulatorWnd::finishRunProgress(bool done)
+{
+    if (!done) {                                   // stopped
+        progressBar->setValue(0);
+        progressBar->setFormat("Stopped");
+        return;
+    }
+    const double elapsedS = (runClock.elapsed() - pausedMs) / 1000.0;
+    progressBar->setValue(100);
+    progressBar->setFormat(QString("Done   sim %1   in %2")
+                               .arg(formatClock(runSimTimeS, true), formatClock(elapsedS, false)));
+}
+
+/* Loads the input files of every algo in a worker thread, so the window stays
+ * responsive, and shows which file is being loaded and how far it is. */
+bool SimulatorWnd::loadAlgoTabsWithProgress()
+{
+    const int tabCount  = algoTabs.size();
+    const int stepCount = LOAD_STEPS_PER_ALGO;
+
+    QProgressDialog progress("Loading...", QString(), 0, tabCount * stepCount, this);
+    progress.setWindowTitle("Loading configuration");
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+    progress.setMinimumWidth(LOAD_DIALOG_WIDTH);
+    progress.setAutoClose(false);
+    progress.setAutoReset(false);
+    progress.setValue(0);
+
+    QList<SimulatorContainer *> containers;
+    for (int i = 0; i < tabCount; i++) {
+        containers << algoTabs[i].container;
+        const QString name = algoTabs[i].algoName + " [" + algoTabs[i].platformName + "]";
+        connect(algoTabs[i].container, &SimulatorContainer::loadProgress, &progress,
+                [&progress, i, tabCount, stepCount, name](int step, int, const QString &fileName) {
+                    progress.setValue(i * stepCount + step);
+                    progress.setLabelText(QString("%1   (%2 of %3)\nLoading %4 ...")
+                                              .arg(name).arg(i + 1).arg(tabCount).arg(fileName));
+                }, Qt::QueuedConnection);
+    }
+
+    QFutureWatcher<bool> watcher;
+    QEventLoop           loop;
+    connect(&watcher, &QFutureWatcher<bool>::finished, &loop, &QEventLoop::quit);
+    watcher.setFuture(QtConcurrent::run([containers]() {
+        for (SimulatorContainer *c : containers)
+            if (!c->loadFiles()) return false;
+        return true;
+    }));
+    loop.exec();   // GUI keeps running (progress updates) until loading is done
+
+    const bool ok = watcher.result();
+    if (ok) {
+        progress.setLabelText("Preparing simulation ...");
+        progress.setValue(tabCount * stepCount);
+        for (algoTab_t &tab : algoTabs)
+            tab.container->reset(initialSoC);
+    }
+    return ok;
 }
 
 void SimulatorWnd::configureContainer(SimulatorContainer *container, const algoTableRow_t &row,
@@ -840,40 +1009,59 @@ void SimulatorWnd::onSimulationSettingsClicked()
 
     std::unique_ptr<QDialog> dialog(new QDialog(this));
     dialog->setWindowTitle("Simulation Display Settings");
-    dialog->resize(400, 350);
+    dialog->resize(DISPLAY_DIALOG_WIDTH, DISPLAY_DIALOG_HEIGHT);
+    dialog->setSizeGripEnabled(true);
+    dialog->setStyleSheet(DIALOG_STYLE);
 
-    // Algorithms
-    QGroupBox   *algoGroup  = new QGroupBox("Show Algorithms Plots");
+    // Algorithms, each with the color it has in the plots
     QVBoxLayout *algoLayout = new QVBoxLayout();
+    algoLayout->setSpacing(6);
     QList<QCheckBox *> algoCheckBoxes;
     for (int i = 0; i < algoTabs.size(); i++) {
-        QCheckBox *cb = new QCheckBox(algoTabs[i].algoName + " [" + algoTabs[i].platformName + "]");
+        QPixmap swatch(14, 14);
+        swatch.fill(COMPARE_COLORS[i % COMPARE_COLORS.size()]);
+        QCheckBox *cb = new QCheckBox(algoTabs[i].algoName + "   [" + algoTabs[i].platformName + "]");
+        cb->setIcon(QIcon(swatch));
         cb->setChecked(isAlgoVisible(i));
         algoLayout->addWidget(cb);
         algoCheckBoxes << cb;
     }
+
+    QPushButton *allBtn  = new QPushButton("Select all");
+    QPushButton *noneBtn = new QPushButton("Select none");
+    connect(allBtn,  &QPushButton::clicked, dialog.get(), [=]() { for (QCheckBox *cb : algoCheckBoxes) cb->setChecked(true);  });
+    connect(noneBtn, &QPushButton::clicked, dialog.get(), [=]() { for (QCheckBox *cb : algoCheckBoxes) cb->setChecked(false); });
+    QHBoxLayout *selectLayout = new QHBoxLayout();
+    selectLayout->addWidget(allBtn);
+    selectLayout->addWidget(noneBtn);
+    selectLayout->addStretch();
+    algoLayout->addSpacing(4);
+    algoLayout->addLayout(selectLayout);
+
+    QGroupBox *algoGroup = new QGroupBox("Algorithms shown in the plots");
     algoGroup->setLayout(algoLayout);
 
     // Outputs
-    QGroupBox   *outputGroup  = new QGroupBox("Show Outputs Plots");
-    QVBoxLayout *outputLayout = new QVBoxLayout();
-    QCheckBox   *socErrorCheckBox = new QCheckBox("Output SoC Difference");
+    QVBoxLayout *outputLayout     = new QVBoxLayout();
+    QCheckBox   *socErrorCheckBox = new QCheckBox("SoC error difference (algo SoC - battery SoC)");
     socErrorCheckBox->setChecked(showSocErrorOutput);
     outputLayout->addWidget(socErrorCheckBox);
+
+    QGroupBox *outputGroup = new QGroupBox("Output plots");
     outputGroup->setLayout(outputLayout);
 
     QDialogButtonBox *okCancel = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    okCancel->button(QDialogButtonBox::Ok)->setText("Apply");
     connect(okCancel, &QDialogButtonBox::accepted, dialog.get(), &QDialog::accept);
     connect(okCancel, &QDialogButtonBox::rejected, dialog.get(), &QDialog::reject);
-    QHBoxLayout *buttonLayout = new QHBoxLayout();
-    buttonLayout->addStretch();
-    buttonLayout->addWidget(okCancel);
 
     QVBoxLayout *mainLayout = new QVBoxLayout(dialog.get());
+    mainLayout->setSpacing(12);
+    mainLayout->setContentsMargins(14, 10, 14, 12);
     mainLayout->addWidget(algoGroup);
     mainLayout->addWidget(outputGroup);
     mainLayout->addStretch();
-    mainLayout->addLayout(buttonLayout);
+    mainLayout->addWidget(okCancel);
 
     if (dialog->exec() != QDialog::Accepted) return;
 
@@ -1018,75 +1206,77 @@ void SimulatorWnd::onLogInfoClicked()
 {
     std::unique_ptr<QDialog> dialog(new QDialog(this));
     dialog->setWindowTitle("Simulator Log");
-    dialog->resize(600, 800);
+    dialog->resize(LOG_DIALOG_WIDTH, LOG_DIALOG_HEIGHT);
+    dialog->setSizeGripEnabled(true);
 
     QVBoxLayout *layout = new QVBoxLayout(dialog.get());
+    QTableWidget *copySource = nullptr;
 
     // Only offline mode has results tables (online mode: TODO)
     if (isOfflineMode && !algoTabs.isEmpty()) {
+        QStringList                       columns;
+        QVector<QVector<resultSection_t>> results;
+        for (const algoTab_t &tab : algoTabs) {
+            columns << tab.algoName + " [" + tab.platformName + "]";
+            results << computeResults(tab);
+        }
+
         QTabWidget *tabWidget = new QTabWidget(dialog.get());
-        for (const algoTab_t &tab : algoTabs)
-            tabWidget->addTab(createResultsTable(tab), tab.algoName + " [" + tab.platformName + "]");
+        tabWidget->setDocumentMode(true);
+
+        // All algos side by side, so values are easy to compare
+        if (algoTabs.size() > 1) {
+            copySource = createResultsTable(columns, results);
+            tabWidget->addTab(copySource, "Comparison");
+        }
+        for (int i = 0; i < algoTabs.size(); i++) {
+            QTableWidget *table = createResultsTable({ columns[i] }, { results[i] });
+            if (!copySource) copySource = table;
+            tabWidget->addTab(table, columns[i]);
+        }
+        connect(tabWidget, &QTabWidget::currentChanged, dialog.get(), [&copySource, tabWidget](int) {
+            copySource = qobject_cast<QTableWidget *>(tabWidget->currentWidget());
+        });
         layout->addWidget(tabWidget);
     }
 
-    QDialogButtonBox *closeBtn = new QDialogButtonBox(QDialogButtonBox::Close);
-    connect(closeBtn, &QDialogButtonBox::rejected, dialog.get(), &QDialog::reject);
-    layout->addWidget(closeBtn);
+    QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    QPushButton *copyBtn = buttons->addButton("Copy table", QDialogButtonBox::ActionRole);
+    copyBtn->setToolTip("Copy the shown table (tab separated, pastes into Excel/LibreOffice)");
+    copyBtn->setEnabled(copySource != nullptr);
+    connect(copyBtn, &QPushButton::clicked, dialog.get(), [&copySource]() {
+        if (!copySource) return;
+        QStringList lines;
+        for (int r = 0; r < copySource->rowCount(); r++) {
+            QStringList cells;
+            for (int c = 0; c < copySource->columnCount(); c++) {
+                QTableWidgetItem *item = copySource->item(r, c);
+                cells << (item ? item->text().trimmed() : QString());
+            }
+            lines << cells.join('\t');
+        }
+        QStringList header;
+        for (int c = 0; c < copySource->columnCount(); c++) {
+            QTableWidgetItem *h = copySource->horizontalHeaderItem(c);
+            header << (h ? h->text() : QString());
+        }
+        QGuiApplication::clipboard()->setText(header.join('\t') + '\n' + lines.join('\n'));
+    });
+    connect(buttons, &QDialogButtonBox::rejected, dialog.get(), &QDialog::reject);
+    layout->addWidget(buttons);
 
     dialog->exec();
 }
 
-QTableWidget *SimulatorWnd::createResultsTable(const algoTab_t &tab)
+QVector<resultSection_t> SimulatorWnd::computeResults(const algoTab_t &tab) const
 {
     const simulationStepValues_t &last       = tab.container->getStepValues();
     const float                   timeS      = tab.container->getTimeS();
     const int                     numSamples = tab.container->getNumberOfSamples();
 
-    QTableWidget *table = new QTableWidget();
-    table->setColumnCount(2);
-    table->horizontalHeader()->setVisible(false);
-    table->horizontalHeader()->setStretchLastSection(true);
-    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    table->verticalHeader()->setVisible(false);
-    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table->setSelectionMode(QAbstractItemView::NoSelection);
-    table->setFocusPolicy(Qt::NoFocus);
-    table->setAlternatingRowColors(true);
-    table->setShowGrid(false);
-
-    auto addSeparator = [&](const QString &title) {
-        int row = table->rowCount();
-        table->insertRow(row);
-
-        QTableWidgetItem *item = new QTableWidgetItem(" " + title);
-        QFont font = item->font(); font.setBold(true); item->setFont(font);
-        item->setBackground(QColor("#efefef"));
-        table->setItem(row, 0, item);
-
-        QTableWidgetItem *empty = new QTableWidgetItem("");
-        empty->setBackground(QColor("#efefef"));
-        table->setItem(row, 1, empty);
-
-        table->setRowHeight(row, 20);
-    };
-
-    auto addRow = [&](const QString &label, const QString &value, bool bold = false) {
-        int row = table->rowCount();
-        table->insertRow(row);
-        table->setItem(row, 0, new QTableWidgetItem(label));
-
-        QTableWidgetItem *valueItem = new QTableWidgetItem(value);
-        valueItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        if (bold) {
-            QFont font = valueItem->font(); font.setBold(true); valueItem->setFont(font);
-        }
-        table->setItem(row, 1, valueItem);
-        table->setRowHeight(row, 24);
-    };
-
-    auto pct = [](double value, int decimals) { return QString("%1 %").arg(value, 0, 'f', decimals); };
-    auto mah = [](double value, int decimals) { return QString::number(value, 'f', decimals) + " mAh"; };
+    // Units are in the section titles, values are plain numbers
+    const QLocale numLocale(QLocale::English);   // 1,750,000.25 independent of the system language
+    auto num = [&](double value, int decimals) { return numLocale.toString(value, 'f', decimals); };
 
     // ── Calculations ─────────────────────────────────────────────────────────
     float platformCurrentMaValue = static_cast<float>(platformCurrentMa(tab.platform));
@@ -1107,45 +1297,123 @@ QTableWidget *SimulatorWnd::createResultsTable(const algoTab_t &tab)
     double sysOpTimeS = (avgSysCurrMa > 0.0) ? (effectiveCapacityMah / avgSysCurrMa) * 3600.0 : 0.0;
     double algoCostS  = maxOpTimeS - sysOpTimeS;
 
-    // ── Table ────────────────────────────────────────────────────────────────
-    addSeparator("General");
-    addRow("Platform",      tab.platformName);
-    addRow("Algorithm",     tab.algoName);
-    addRow("Total Samples", QString::number(numSamples));
+    // ── Sections ─────────────────────────────────────────────────────────────
+    return {
+        { "General", {
+            { "Platform",      tab.platformName },
+            { "Algorithm",     tab.algoName },
+            { "Total samples", numLocale.toString(numSamples) },
+        }},
+        { "State of Charge [%]", {
+            { "Initial SoC battery", num(initialSoC * 100.0, 1) },
+            { "Final SoC battery",   num(last.socBattery,    2) },
+            { "Initial SoC system",  num(initialSoC * 100.0, 1) },
+            { "Final SoC system",    num(last.socSystem,     2) },
+        }},
+        { "Voltage [V]", {
+            { "Final terminal voltage", num(last.vBat, 4) },
+        }},
+        { "Current [mA]", {
+            { "Avg battery current", num(avgBatCurrMa,           4) },
+            { "Avg system current",  num(avgSysCurrMa,           4) },
+            { "Platform current",    num(platformCurrentMaValue, 4) },
+        }},
+        { "Electric Charge [mAh]", {
+            { "Battery capacity", num(capacityMah,         4) },
+            { "Charge battery",   num(last.charge.battery, 6) },
+            { "Charge system",    num(last.charge.system,  6) },
+            { "Charge algo",      num(last.charge.algo,    6) },
+        }},
+        { "Time [h m s]", {
+            { "Simulation time",    simulationTime },
+            { "Maximal oper. time", formatSeconds(maxOpTimeS) },
+            { "System oper. time",  formatSeconds(sysOpTimeS) },
+            { "Algo time cost",     formatSeconds(algoCostS), true },
+        }},
+        { "SoC Algo Error [%]", {
+            { "RMSE",               num(tab.analysis.rmse,   2), true },
+            { "MAE",                num(tab.analysis.mae,    2), true },
+            { "Max error",          num(tab.analysis.maxErr, 2), true },
+            { "Bias",               num(tab.analysis.bias,   2), true },
+            { "Standard deviation", num(tab.analysis.stdDev, 2), true },
+        }},
+    };
+}
 
-    addSeparator("State of Charge");
-    addRow("Initial SoC Battery", pct(initialSoC * 100.0, 1));
-    addRow("Final SoC Battery",   pct(last.socBattery,    2));
-    addRow("Initial SoC System",  pct(initialSoC * 100.0, 1));
-    addRow("Final SoC System",    pct(last.socSystem,     2));
+/* Table with the row labels in column 0 and one value column per algo.
+ * All entries of results must have the same sections and rows. */
+QTableWidget *SimulatorWnd::createResultsTable(const QStringList &columns,
+                                               const QVector<QVector<resultSection_t>> &results)
+{
+    const QColor highlightBg("#fff4d6");
 
-    addSeparator("Voltage");
-    addRow("Final Terminal Voltage", QString("%1 V").arg(last.vBat, 0, 'f', 4));
+    const QColor sectionBg("#e6ecf3");
+    const QColor sectionFg("#2c3e55");
 
-    addSeparator("Current");
-    addRow("Avg Battery Current", QString("%1 mA").arg(avgBatCurrMa,           0, 'f', 4));
-    addRow("Avg System Current",  QString("%1 mA").arg(avgSysCurrMa,           0, 'f', 4));
-    addRow("Platform Current",    QString("%1 mA").arg(platformCurrentMaValue, 0, 'f', 4));
+    QTableWidget *table = new QTableWidget();
+    table->setColumnCount(1 + columns.size());
+    table->setHorizontalHeaderLabels(QStringList("") + columns);
+    table->verticalHeader()->setVisible(false);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionMode(QAbstractItemView::ContiguousSelection);
+    table->setFocusPolicy(Qt::NoFocus);   // no highlighted first cell when the dialog opens
+    table->setAlternatingRowColors(true);
+    table->setShowGrid(false);
+    table->setWordWrap(false);
 
-    addSeparator("Electric Charge");
-    addRow("Battery Capacity", mah(capacityMah,         4));
-    addRow("Charge Battery",   mah(last.charge.battery, 6));
-    addRow("Charge System",    mah(last.charge.system,  6));
-    addRow("Charge Algo",      mah(last.charge.algo,    6));
+    QFont font = table->font();
+    font.setPointSize(RESULTS_FONT_SIZE);
+    table->setFont(font);
+    table->horizontalHeader()->setFont(font);
+    table->horizontalHeader()->setDefaultAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    for (int c = 1; c <= columns.size(); c++)
+        table->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Stretch);
 
-    addSeparator("Time");
-    addRow("Simulation Time",    simulationTime);
-    addRow("Maximal Oper. Time", formatSeconds(maxOpTimeS));
-    addRow("System Oper. Time",  formatSeconds(sysOpTimeS));
-    addRow("Algo Time Cost",     formatSeconds(algoCostS), true);
+    QFont sectionFont = font;
+    sectionFont.setWeight(QFont::DemiBold);   // section banner slightly bold
 
-    addSeparator("OutputAlgo (SoC Algo)");
-    addRow("RMSE",               pct(tab.analysis.rmse,   1), true);
-    addRow("MAE",                pct(tab.analysis.mae,    1), true);
-    addRow("Max Error",          pct(tab.analysis.maxErr, 1), true);
-    addRow("Bias",               pct(tab.analysis.bias,   1), true);
-    addRow("Standard Deviation", pct(tab.analysis.stdDev, 1), true);
+    // Values in a font with equal digit widths, so numbers line up
+    QFont valueFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    valueFont.setPointSize(RESULTS_FONT_SIZE);
 
+    if (results.isEmpty()) return table;
+    const QVector<resultSection_t> &layoutSections = results.first();
+
+    for (int s = 0; s < layoutSections.size(); s++) {
+        // Section header row
+        int row = table->rowCount();
+        table->insertRow(row);
+        table->setRowHeight(row, RESULTS_SECTION_HEIGHT);
+        for (int c = 0; c < table->columnCount(); c++) {
+            QTableWidgetItem *item = new QTableWidgetItem(c == 0 ? "  " + layoutSections[s].title : "");
+            item->setBackground(sectionBg);
+            item->setForeground(sectionFg);
+            item->setFont(sectionFont);
+            table->setItem(row, c, item);
+        }
+
+        // Value rows
+        for (int r = 0; r < layoutSections[s].rows.size(); r++) {
+            const resultRow_t &first = layoutSections[s].rows[r];
+            row = table->rowCount();
+            table->insertRow(row);
+            table->setRowHeight(row, RESULTS_ROW_HEIGHT);
+
+            QTableWidgetItem *label = new QTableWidgetItem("    " + first.label + "    ");
+            if (first.highlight) label->setBackground(highlightBg);
+            table->setItem(row, 0, label);
+
+            for (int c = 0; c < results.size(); c++) {
+                const resultRow_t &cell = results[c][s].rows[r];
+                QTableWidgetItem *value = new QTableWidgetItem(cell.value + "  ");
+                value->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                value->setFont(valueFont);
+                if (cell.highlight) value->setBackground(highlightBg);
+                table->setItem(row, c + 1, value);
+            }
+        }
+    }
     return table;
 }
 
@@ -1170,7 +1438,9 @@ void SimulatorWnd::onPlayClicked()
     configBtn->setEnabled(false);
 
     setPlayStatus(LED_GREEN, "Running");
+    startRunProgress();
     timer->start(timerPeriodMs);
+    livePlotTimer->start();
 
     emit sigPlay();
 }
@@ -1181,15 +1451,12 @@ void SimulatorWnd::onStopClicked()
     qDebug() << "Stop Simulation";
 
     timer->stop();
+    livePlotTimer->stop();
 
-    if (isOfflineMode) {
-        for (algoTab_t &tab : algoTabs)
-            tab.container->reset(initialSoC);
-    } else {
-        simulatorContainer->reset(initialSoC);
-        speedUpBtn->setText("1x");
-        timerPeriodMs = ONLINE_TIMER_1X_MS;
-    }
+    for (algoTab_t &tab : algoTabs)
+        tab.container->reset(initialSoC);
+    if (!isOfflineMode)
+        setSpeedFactor(1);
 
     for (Plot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
         plot->clearAllGraphs();
@@ -1200,8 +1467,11 @@ void SimulatorWnd::onStopClicked()
                       /*config*/ true, /*logInfo*/ false, /*simulationSettings*/ false);
 
     setPlayStatus(LED_RED, "Stopped");
-    progressBar->setValue(0);
+    finishRunProgress(false);
     currentSample = 0;
+
+    if (!isOfflineMode && !algoTabs.isEmpty())
+        setupOnlineGraphs();   // empty graphs ready for the next Play
 
     emit sigStop();
 }
@@ -1211,68 +1481,145 @@ void SimulatorWnd::onPauseClicked()
     if (timer->isActive()) {
         currentSimState = SIMULATION_PAUSED;
         timer->stop();
+        livePlotTimer->stop();
+        onLivePlotTimeout();
+        pauseClock.start();
         pauseBtn->setText("Resume");
         setPlayStatus(LED_YELLOW, "Paused");
     } else {
         currentSimState = SIMULATION_PLAYING;
+        if (pauseClock.isValid()) pausedMs += pauseClock.elapsed();
         timer->start(timerPeriodMs);
+        livePlotTimer->start();
         pauseBtn->setText("Pause");
         setPlayStatus(LED_GREEN, "Running");
     }
     emit sigPause();
 }
 
-// Online only: 1x (10 ms) -> 2x (5 ms) -> 5x (2 ms) -> 1x
-void SimulatorWnd::onSpeedUpClicked()
+// Online only: how many simulation steps per 10 ms timer tick
+void SimulatorWnd::setSpeedFactor(int factor)
 {
-    if (isOfflineMode) return;
-
-    if      (timerPeriodMs == 10) { speedUpBtn->setText("2x"); timerPeriodMs = 5;  }
-    else if (timerPeriodMs == 5)  { speedUpBtn->setText("5x"); timerPeriodMs = 2;  }
-    else                          { speedUpBtn->setText("1x"); timerPeriodMs = 10; }
-
-    if (timer->isActive()) {
-        timer->stop();
-        timer->start(timerPeriodMs);
-    }
-
+    speedFactor = factor;
+    if (!isOfflineMode) speedUpBtn->setText(QString("%1x").arg(factor));
+    for (QAction *a : speedActions->actions())
+        a->setChecked(a->data().toInt() == factor);
     emit sigSpeedUp();
 }
 
 /*******************************************************************************
  * Online simulation
  ******************************************************************************/
-void SimulatorWnd::onTimerTick()
+/* Graphs for live plotting, same layout as the offline comparison:
+ *   SoC:             graph 0 = system SoC, then per algo: battery SoC (dashed) + algo SoC
+ *   System current:  graph 0 (same for every algo)
+ *   Other plots:     graph i = algo i */
+void SimulatorWnd::setupOnlineGraphs()
 {
-    simulatorContainer->step();
+    const QList<Plot *> perAlgoPlots = { voltagePlot, currentBatteryPlot, currentPlatformPlot };
+
+    for (Plot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
+        plot->clearAllGraphs();
+    for (Plot *plot : perAlgoPlots) plot->enableLegend(true);
+    socPlot->enableLegend(true);
+
+    socPlot->setGraphLineStyle(0, Qt::DotLine, QColor(0, 0, 0), "SoC Isys");
+    socPlot->setGraphLineWidth(0, COMPARE_LINE_WIDTH);
+
+    int socGraphIdx = 1;
+    for (int i = 0; i < algoTabs.size(); i++) {
+        const QColor  color = COMPARE_COLORS[i % COMPARE_COLORS.size()];
+        const QString name  = algoTabs[i].algoName;
+
+        socPlot->addLineGraphWithStyle(color.lighter(140), name + " SoCBat", Qt::DashLine, COMPARE_LINE_WIDTH);
+        socPlot->addLineGraph(color, name + " AlgoSoC");
+        socPlot->setGraphLineWidth(socGraphIdx + 1, COMPARE_LINE_WIDTH);
+        socGraphIdx += 2;
+
+        for (Plot *plot : perAlgoPlots) {
+            if (i == 0) {
+                plot->setGraphLineStyle(0, Qt::SolidLine, color, name);
+                plot->setGraphLineWidth(0, COMPARE_LINE_WIDTH);
+            } else {
+                plot->addLineGraph(color, name);
+                plot->setGraphLineWidth(i, COMPARE_LINE_WIDTH);
+            }
+        }
+    }
 }
 
-void SimulatorWnd::onOnlineDataSample(float timeS, double vBat, float iSys, float iPlatform,
-                                      float iBat, float socPct, float socSystemPct)
+/* One simulation step of every algo; points are only appended here,
+ * the plots are redrawn by livePlotTimer. */
+void SimulatorWnd::onTimerTick()
 {
-    if (socPct <= endSoC * 100.0f) {
-        timer->stop();
+    // speedFactor simulation steps per timer tick (1x = real time)
+    for (int k = 0; k < speedFactor; k++)
+        if (!stepOnline()) break;
+}
 
-        playBtn->setEnabled(false);
-        stopBtn->setEnabled(true);
-        pauseBtn->setEnabled(false);
-        speedUpBtn->setEnabled(false);
-        logInfoBtn->setEnabled(true);
+/* One simulation step of every algo. Returns false when the run is finished. */
+bool SimulatorWnd::stepOnline()
+{
+    if (algoTabs.isEmpty()) return false;
 
-        qDebug() << "Simulation finished, reached end SoC";
-        return;
+    const double endSocPct = endSoC * 100.0;
+    bool allDone = true;
+    for (int i = 0; i < algoTabs.size(); i++) {
+        SimulatorContainer *c = algoTabs[i].container;
+        if (c->isFinished()) continue;
+        if (currentSample > 0 && c->getStepValues().socBattery <= endSocPct) continue;   // reached End SoC
+
+        c->step();
+        const simulationStepValues_t &v = c->getStepValues();
+        const QVector<double>         t = { (double)c->getTimeS() };
+
+        if (i == 0) {
+            currentSystemPlot->appendGraphDataOnly(0, { v.iSys },      t);
+            socPlot->appendGraphDataOnly          (0, { v.socSystem }, t);
+        }
+        socPlot->appendGraphDataOnly            (1 + 2 * i, { v.socBattery },      t);
+        socPlot->appendGraphDataOnly            (2 + 2 * i, { v.algoSoc * 100.0 }, t);
+        voltagePlot->appendGraphDataOnly        (i, { v.vBat },      t);
+        currentBatteryPlot->appendGraphDataOnly (i, { v.iBat },      t);
+        currentPlatformPlot->appendGraphDataOnly(i, { v.iPlatform }, t);
+
+        if (v.socBattery > endSocPct && !c->isFinished())
+            allDone = false;
     }
 
-    const double t = timeS;
-    currentBatteryPlot->appendData ({(double)iBat},         {t});
-    currentSystemPlot->appendData  ({(double)iSys},         {t});
-    currentPlatformPlot->appendData({(double)iPlatform},    {t});
-    voltagePlot->appendData        ({vBat},                 {t});
-    socPlot->appendData            ({(double)socPct},       {t});
-    socPlot->appendData2           ({(double)socSystemPct}, {t});
-
     currentSample++;
-    progressBar->setValue((int)((float)currentSample / simulatorContainer->getNumberOfSamples() * 100.0f));
+    runFraction = runFractionOf(algoTabs[0].container, currentSample);
+    runSimTimeS = algoTabs[0].container->getTimeS();
+
+    if (allDone) {
+        finishOnlineSimulation();
+        return false;
+    }
+    return true;
+}
+
+void SimulatorWnd::onLivePlotTimeout()
+{
+    updateRunProgress(runFraction, runSimTimeS);
+
+    for (Plot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
+        plot->refreshLive();
+}
+
+void SimulatorWnd::finishOnlineSimulation()
+{
+    timer->stop();
+    livePlotTimer->stop();
+    onLivePlotTimeout();
+    finishRunProgress(true);
+
+    playBtn->setEnabled(false);
+    stopBtn->setEnabled(true);
+    pauseBtn->setEnabled(false);
+    speedUpBtn->setEnabled(false);
+    logInfoBtn->setEnabled(true);
+
+    qDebug() << "Simulation finished, reached end SoC";
 }
 
 /*******************************************************************************
@@ -1283,6 +1630,7 @@ void SimulatorWnd::startOfflineSimulation()
     playBtn->setEnabled(false);
     configBtn->setEnabled(false);
     setPlayStatus(LED_GREEN, "Offline Processing");
+    startRunProgress();
 
     const int tabCount = algoTabs.size();
     QSharedPointer<QAtomicInt> finishedCount(new QAtomicInt(0));
@@ -1365,8 +1713,9 @@ void SimulatorWnd::startOfflineSimulation()
 
                 // Progress bar follows the first algo
                 if (i == 0 && localSample % 1000 == 0) {
-                    int progressPct = (localSample * 100) / container->getNumberOfSamples();
-                    QMetaObject::invokeMethod(this, [=]() { progressBar->setValue(progressPct); });
+                    const double fraction = runFractionOf(container, localSample);
+                    const double simTimeS = container->getTimeS();
+                    QMetaObject::invokeMethod(this, [=]() { updateRunProgress(fraction, simTimeS); });
                 }
             }
 
@@ -1403,7 +1752,8 @@ void SimulatorWnd::finishOfflineTab(int tabIndex, double avgBatteryCurrent, doub
     visibleAlgosInCompare.clear();
     for (int i = 0; i < algoTabs.size(); i++) visibleAlgosInCompare << true;
 
-    progressBar->setValue(100);
+    runSimTimeS = algoTabs[0].container->getTimeS();
+    finishRunProgress(true);
     setPlayStatus(LED_GREEN, "Offline Done");
 
     setToolBarEnabled(/*play*/ false, /*stop*/ true, /*pause*/ false, /*speedUp*/ false,

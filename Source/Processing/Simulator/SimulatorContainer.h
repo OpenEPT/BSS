@@ -61,6 +61,8 @@ signals:
     // Emitted every step in online mode only
     void dataSample(float timeS, double vBat, float iSys, float iPlatform,
                     float iBat, float socPct, float socSystemPct);
+    // Before each input file is loaded (step 0..stepCount-1); may come from a worker thread
+    void loadProgress(int step, int stepCount, const QString &what);   // e.g. "Current: x.csv"
     void loadError(const QString &message);
     void loadSuccess();
 

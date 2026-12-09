@@ -93,6 +93,10 @@ public:
     int         graphCount() { return plot->graphCount(); }
     QCPGraph*   getGraph(int index) { return plot->graph(index); }
     void setGraphDataOnly(int graphIndex, QVector<double> data, QVector<double> keys);
+    // Live plotting: append one or more points to a graph without replotting;
+    // refreshLive() then rescales and replots once (if tracking/replot is active).
+    void appendGraphDataOnly(int graphIndex, const QVector<double> &data, const QVector<double> &keys);
+    void refreshLive();
 
     // ── Runtime font setters ──────────────────────────────────────────────
     void        setAxisLabelFont(const QFont &font);   // numbers on the axes
@@ -149,7 +153,8 @@ private:
     QHash<QCPGraph *, QSharedPointer<QCPGraphDataContainer>> lodFull;
     bool        lodUpdating = false;
     void        setGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values);
-    void        appendGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values);
+    void        appendGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values,
+                               bool refill = true);
     void        fillLod(QCPGraph *g, QCPGraphDataContainer::const_iterator begin,
                         QCPGraphDataContainer::const_iterator end);
     void        lodShowFullRange();

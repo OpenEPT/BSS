@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QSharedPointer>
 #include <QAtomicInt>
+#include <QElapsedTimer>
 
 #include "Windows/Plot/plot.h"
 #include "Processing/Simulator/SimulatorContainer.h"
@@ -20,6 +21,7 @@ class QProgressBar;
 class LogConsole;
 class QTableWidget;
 class QTimer;
+class QActionGroup;
 class QDialog;
 
 /*******************************************************************************
@@ -69,6 +71,18 @@ typedef struct postSimulationAnalysis_t {
     double sumError        = 0.0;
 } postSimulationAnalysis_t;
 
+/* Results shown in the Simulator Log dialog: sections of label/value rows. */
+typedef struct resultRow_t {
+    QString label;
+    QString value;
+    bool    highlight = false;   // key value, shown with a colored background
+} resultRow_t;
+
+typedef struct resultSection_t {
+    QString              title;   // with unit, e.g. "Voltage [V]"
+    QVector<resultRow_t> rows;
+} resultSection_t;
+
 /* One row of the "Algo Configuration" table. */
 typedef struct algoTableRow_t {
     algoType_e       algo       = ALGO_TYPE_K0;
@@ -114,7 +128,7 @@ private slots:
     void onPlayClicked();
     void onStopClicked();
     void onPauseClicked();
-    void onSpeedUpClicked();
+    void setSpeedFactor(int factor);
 
     // Buttons that open dialogs
     void onConfigClicked();
@@ -126,8 +140,15 @@ private slots:
 
     void onTimerTick();
     void onLedTimerTimeout();
-    void onOnlineDataSample(float timeS, double vBat, float iSys, float iPlatform,
-                            float iBat, float socPct, float socSystemPct);
+    void onLivePlotTimeout();
+    void setupOnlineGraphs();
+    void finishOnlineSimulation();
+    bool stepOnline();
+    bool loadAlgoTabsWithProgress();
+    void   startRunProgress();
+    void   updateRunProgress(double fraction, double simTimeS);
+    void   finishRunProgress(bool done);
+    double runFractionOf(const SimulatorContainer *c, int sample) const;
 
 private:
     // ── UI construction ──────────────────────────────────────────────────────
@@ -157,13 +178,16 @@ private:
     // ── Results ──────────────────────────────────────────────────────────────
     bool          isAlgoVisible(int tabIndex) const;
     void          replotAlgoComparison();
-    QTableWidget *createResultsTable(const algoTab_t &tab);
+    QVector<resultSection_t> computeResults(const algoTab_t &tab) const;
+    QTableWidget *createResultsTable(const QStringList &columns,
+                                     const QVector<QVector<resultSection_t>> &results);
 
     // ── Toolbar ──────────────────────────────────────────────────────────────
     QPushButton *playBtn;
     QPushButton *stopBtn;
     QPushButton *pauseBtn;
     QPushButton *speedUpBtn;
+    QActionGroup *speedActions;
     QToolButton *configBtn;
     QToolButton *logInfoBtn;
     QToolButton *simulationSettingsBtn;
@@ -200,7 +224,6 @@ private:
     QString ocvSocPath;
     QString parametersPath;
     QString noisePath;
-    QString flagsPath;
 
     // ── Config / display settings ────────────────────────────────────────────
     QList<algoTableRow_t> savedAlgoTableRows;          // restored when config opens again
@@ -209,16 +232,25 @@ private:
 
     // ── Simulation ───────────────────────────────────────────────────────────
     QList<algoTab_t>    algoTabs;              // offline mode, one per table row
-    SimulatorContainer *simulatorContainer;    // online mode, first table row only
 
     QTimer *ledTimer;
     QTimer *timer;                             // online mode step timer
+    QTimer *livePlotTimer;                     // online mode plot refresh
 
     simulationState_e currentSimState = SIMULATION_UNINITIALIZED;
     bool   ledBlinkState = false;
     bool   isOfflineMode = false;
     int    timerPeriodMs = 10;
+    int    speedFactor   = 1;                  // online: simulation steps per timer tick
     int    currentSample = 0;
+
+    // Run progress shown in the status bar (percent, simulated time, elapsed, time left)
+    QElapsedTimer runClock;
+    QElapsedTimer pauseClock;
+    qint64        pausedMs        = 0;
+    double        runFraction     = 0.0;   // 0..1
+    double        runSimTimeS     = 0.0;
+    double        runTotalSimTimeS = 0.0;
     double initialSoC    = 1.0;
     double endSoC        = 0.0;
 };

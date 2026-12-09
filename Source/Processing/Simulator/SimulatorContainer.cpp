@@ -1,4 +1,6 @@
 #include "SimulatorContainer.h"
+
+#include <QFileInfo>
 #include <QDebug>
 
 SimulatorContainer::SimulatorContainer(algoType_e     timeTableInitialAlgo,
@@ -112,16 +114,21 @@ bool SimulatorContainer::loadFiles()
         bool (SimulatorInput::*load)(const QString &);
         const QString &path;
         const char    *error;
+        const char    *name;    // shown while loading
     };
     const loadStep_t loadSteps[] = {
-        { &SimulatorInput::loadParametersCSV,    paramsFilePath,  "Failed to load parameters"    },
-        { &SimulatorInput::loadOcvPolynomialCSV, ocvPolyFilePath, "Failed to load OCV poly"      },
-        { &SimulatorInput::loadOcvSocCurveCSV,   ocvSocFilePath,  "Failed to load OCV SoC curve" },
-        { &SimulatorInput::loadCurrentCSV,       currentFilePath, "Failed to load current CSV"   },
-        { &SimulatorInput::loadNoiseCSV,         noiseFilePath,   "Failed to load noise CSV"     },
-        { &SimulatorInput::loadAlgoDynamicsCSV,  flagsFilePath,   "Failed to load flag CSV"      },
+        { &SimulatorInput::loadParametersCSV,    paramsFilePath,  "Failed to load parameters",    "Parameters" },
+        { &SimulatorInput::loadOcvPolynomialCSV, ocvPolyFilePath, "Failed to load OCV poly",      "OCV poly"   },
+        { &SimulatorInput::loadOcvSocCurveCSV,   ocvSocFilePath,  "Failed to load OCV SoC curve", "OCV curve"  },
+        { &SimulatorInput::loadCurrentCSV,       currentFilePath, "Failed to load current CSV",   "Current"    },
+        { &SimulatorInput::loadNoiseCSV,         noiseFilePath,   "Failed to load noise CSV",     "Noise"      },
+        { &SimulatorInput::loadAlgoDynamicsCSV,  flagsFilePath,   "Failed to load flag CSV",      "Flags"      },
     };
+    const int stepCount = int(sizeof(loadSteps) / sizeof(loadSteps[0]));
+    int       stepIndex = 0;
     for (const loadStep_t &step : loadSteps) {
+        emit loadProgress(stepIndex++, stepCount,
+                          QString("%1: %2").arg(step.name, QFileInfo(step.path).fileName()));
         if (!(input.*step.load)(step.path)) {
             emit loadError(step.error);
             return false;

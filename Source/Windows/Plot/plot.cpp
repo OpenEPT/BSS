@@ -201,7 +201,8 @@ void Plot::setGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<d
     fillLod(g, full->findBegin(r.lower), full->findEnd(r.upper));
 }
 
-void Plot::appendGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values)
+void Plot::appendGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values,
+                          bool refill)
 {
     if (!lodFull.contains(g)) {
         g->addData(keys, values, true);
@@ -215,6 +216,7 @@ void Plot::appendGraphLod(QCPGraph *g, const QVector<double> &keys, const QVecto
         for (int i = 0; i < n; i++) { v[i].key = keys[i]; v[i].value = values[i]; }
         lodFull[g]->add(v, true);
     }
+    if (!refill) return;   // decimated copy is refreshed later (refreshLive)
     const QCPRange r = plot->xAxis->range();
     fillLod(g, lodFull[g]->findBegin(r.lower), lodFull[g]->findEnd(r.upper));
 }
@@ -544,6 +546,21 @@ void Plot::setGraphDataOnly(int graphIndex, QVector<double> data, QVector<double
     if (graphIndex >= plot->graphCount()) return;
     setGraphLod(plot->graph(graphIndex), keys, data);
     // no rescale, no replot
+}
+
+void Plot::appendGraphDataOnly(int graphIndex, const QVector<double> &data, const QVector<double> &keys)
+{
+    if (graphIndex >= plot->graphCount()) return;
+    appendGraphLod(plot->graph(graphIndex), keys, data, false);
+}
+
+void Plot::refreshLive()
+{
+    if (!replotActive) return;
+    lodShowFullRange();
+    plot->rescaleAxes(true);
+    lodRescaleDone();
+    plot->replot(QCustomPlot::rpQueuedReplot);
 }
 
 void Plot::replotOnly()
