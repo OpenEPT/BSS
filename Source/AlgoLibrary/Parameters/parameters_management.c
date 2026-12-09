@@ -7,7 +7,7 @@
 #include "parameters_management.h"
 #include "battery_parameters.h"
 #include "other_parameters.h"
-#include "../../Platform/Profiler/profiler.h"
+#include "../Platform/Profiler/profiler.h"
 
 static uint32_t prvPARAMETERS_LAST_REGION;
 static uint32_t prvPARAMETERS_FIRST_SREACH;

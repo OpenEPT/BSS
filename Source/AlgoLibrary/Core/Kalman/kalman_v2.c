@@ -6,7 +6,7 @@
  */
 #include "kalman.h"
 #include "../../ComplexOperations/Poly/poly.h"      /* trenutno NOP */
-#include "../../../Platform/Profiler/profiler.h"
+#include "../../Platform/Profiler/profiler.h"
 #include "../../Parameters/parameters_management.h"
 
 #define MAT_ADDR_3x3(Mptr)  ((uintptr_t)&((Mptr)->data[0][0]))

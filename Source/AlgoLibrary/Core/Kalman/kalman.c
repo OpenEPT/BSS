@@ -10,7 +10,7 @@
 #include "kalman.h"
 #include "../../ComplexOperations/Matrix/matrix.h"
 #include "../../ComplexOperations/Poly/poly.h"      /* trenutno NOP */
-#include "../../../Platform/Profiler/profiler.h"
+#include "../../Platform/Profiler/profiler.h"
 #include "../../Parameters/parameters_management.h"
 
 

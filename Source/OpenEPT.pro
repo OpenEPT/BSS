@@ -62,7 +62,7 @@ SOURCES += \
     AlgoLibrary/Parameters/battery_parameters.c \
     AlgoLibrary/Parameters/core_parameters.c \
     AlgoLibrary/Parameters/parameters_management.c \
-    Platform/Profiler/profiler.c \
+    AlgoLibrary/Platform/Profiler/profiler.c \
     device.cpp \
     devicecontainer.cpp \
     main.cpp \
@@ -116,7 +116,7 @@ HEADERS += \
     AlgoLibrary/Parameters/core_parameters.h \
     AlgoLibrary/Parameters/other_parameters.h \
     AlgoLibrary/Parameters/parameters_management.h \
-    Platform/Profiler/profiler.h \
+    AlgoLibrary/Platform/Profiler/profiler.h \
     device.h \
     devicecontainer.h \
     openept.h

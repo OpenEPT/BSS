@@ -9,7 +9,7 @@
 
 #include "kalman0.h"
 #include "../../ComplexOperations/Poly/poly.h"          /* POLY_Eval_SoC / _Der */
-#include "../../../Platform/Profiler/profiler.h"
+#include "../../Platform/Profiler/profiler.h"
 #include "../../Parameters/parameters_management.h"
 #include <math.h>
 
