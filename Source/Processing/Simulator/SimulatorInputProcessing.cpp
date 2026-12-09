@@ -1,159 +1,89 @@
 #include "SimulatorInputProcessing.h"
+#include <QFile>
+#include <QTextStream>
+#include <QStringList>
 #include <QDebug>
 
-SimulatorInput::SimulatorInput(QObject *parent)
-    : QObject{parent}
-{
-}
-
-current_flag_e parseFlag(const QString &str)
-{
-    if (str.trimmed() == "P") return P;
-    if (str.trimmed() == "S") return S;
-    return N;  // default
-}
-
-
-noiseParameters_e SimulatorInput::getNoise(int index) const
-{
-    if (index < 0 || index >= systemNoise.size()) {
-        noiseParameters_e zero{};
-        zero.currentNoise = 0.0f;
-        return zero;
-    }
-    return systemNoise[index];
-}
-
-bool SimulatorInput::loadNoiseCSV(const QString &filePath)
+/*******************************************************************************
+ * Helpers
+ ******************************************************************************/
+bool SimulatorInput::readCsv(const QString &filePath, const char *description, int headerLines,
+                             const std::function<void(const QString &line)> &onRow)
 {
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        qWarning() << "Failed to open current file:" << filePath;
-        emit loadError("Cannot open: " + filePath);
+        qWarning() << "Failed to open" << description << "file:" << filePath;
         return false;
     }
 
     QTextStream in(&file);
+    for (int i = 0; i < headerLines; i++)
+        in.readLine();
 
     while (!in.atEnd()) {
         QString line = in.readLine().trimmed();
         if (line.isEmpty()) continue;
-
-        QStringList parts = line.split(",");
-        if (parts.size() < 2) continue;
-
-        noiseParameters_e noiseEntry;
-        noiseEntry.currentNoise = parts[0].toFloat();
-        noiseEntry.voltageNoise = parts[1].toFloat();
-        systemNoise.append(noiseEntry);
+        onRow(line);
     }
 
-
-    file.close();
-
-    qDebug() << "File " << filePath << "loaded successfully";
-
-    emit fileLoadedCurrCSV(systemTime.size());
+    qDebug() << "File" << filePath << "loaded successfully";
     return true;
 }
 
+noiseSample_t SimulatorInput::getNoise(int index) const
+{
+    if (index < 0 || index >= noise.size())
+        return noiseSample_t{};
+    return noise[index];
+}
+
+/*******************************************************************************
+ * Loaders
+ ******************************************************************************/
+
+// Format: 3 header lines, then "current[mA],time[ms]"
 bool SimulatorInput::loadCurrentCSV(const QString &filePath)
 {
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        qWarning() << "Failed to open current file:" << filePath;
-        emit loadError("Cannot open: " + filePath);
-        return false;
-    }
-
-    QTextStream in(&file);
-    in.readLine();
-    in.readLine();
-    in.readLine();
-
-    systemTime.clear();
-    systemCurrent.clear();
-
-    int i = 0;
-    while (!in.atEnd()) {
-        QString line = in.readLine().trimmed();
-        if (line.isEmpty()) continue;
-
+    QVector<float> current, time;
+    bool ok = readCsv(filePath, "current", 3, [&](const QString &line) {
         QStringList parts = line.split(",");
-        if (parts.size() < 1) continue;
+        if (parts.size() < 1) return;   // BUG-6: should be < 2, parts[1] is read below
 
-        float current = parts[0].toFloat();
-        float time    = parts[1].toFloat();
+        current.append(parts[0].toFloat());
+        time.append(parts[1].toFloat());
+    });
+    if (!ok) return false;
 
-        systemCurrent.append(current);
-        systemTime.append(time);
-
-        i++;
-    }
-
-    numberOfCurrentSamples = i;
-
-    file.close();
-
-    qDebug() << "File " << filePath << "loaded successfully";
-
-    emit fileLoadedCurrCSV(systemTime.size());
+    systemCurrent = current;
+    systemTime    = time;
     return true;
 }
 
-bool SimulatorInput::loadCoefcientsOcvPolyCSV(const QString &filePath)
+// Format: 1 header line, then one coefficient per line (highest power first)
+bool SimulatorInput::loadOcvPolynomialCSV(const QString &filePath)
 {
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        qWarning() << "Failed to open OCV poly file:" << filePath;
-        emit loadError("Cannot open: " + filePath);
-        return false;
-    }
+    QVector<double> coefficients;
+    bool ok = readCsv(filePath, "OCV polynomial", 1, [&](const QString &line) {
+        coefficients.append(line.toDouble());
+    });
+    if (!ok) return false;
 
-    QTextStream in(&file);
-    in.readLine();
-
-    systemCoeffcientOcvPoly.clear();
-
-    while (!in.atEnd()) {
-        QString line = in.readLine().trimmed();
-        if (line.isEmpty()) continue;
-        systemCoeffcientOcvPoly.append(line.toDouble());
-    }
-
-    file.close();
-
-    qDebug() << "File " << filePath << "loaded successfully";
-
-    emit fileLoadedCoefOcvPolyCSV();
+    ocvPolynomial = coefficients;
     return true;
 }
 
+// Format: 1 header line, then "region,dod,rSlow,cSlow,rFast,cFast,rInternal,rBorder,rAverage"
 bool SimulatorInput::loadParametersCSV(const QString &filePath)
 {
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        qWarning() << "Failed to open parameters file:" << filePath;
-        emit loadError("Cannot open: " + filePath);
-        return false;
-    }
-
-    QTextStream in(&file);
-    in.readLine();
-
-    batteryParams.clear();
-
-    while (!in.atEnd()) {
-        QString line = in.readLine().trimmed();
-        if (line.isEmpty()) continue;
-
+    QVector<batteryParameters_t> params;
+    bool ok = readCsv(filePath, "parameters", 1, [&](const QString &line) {
         QStringList parts = line.split(",", Qt::KeepEmptyParts);
         if (parts.size() < 9) {
             qWarning() << "Invalid row:" << line;
-            continue;
+            return;
         }
 
-        batteryParamaters_t p;
+        batteryParameters_t p;
         p.region    = parts[0].toInt();
         p.dod       = parts[1].toFloat();
         p.rSlow     = parts[2].toFloat();
@@ -163,113 +93,61 @@ bool SimulatorInput::loadParametersCSV(const QString &filePath)
         p.rInternal = parts[6].toFloat();
         p.rBorder   = parts[7].toFloat();
         p.rAverage  = parts[8].toFloat();
+        params.append(p);
+    });
+    if (!ok) return false;
 
-        batteryParams.append(p);
-    }
-
-    file.close();
-
-    qDebug() << "File " << filePath << "loaded successfully";
-
-    emit fileLoadedParametersCSV();
+    batteryParams = params;
     return true;
 }
 
-
-
-bool SimulatorInput::loadAlgoFlagsCSV(const QString &filePath)
+// Format: 1 header line, then "soc,ocv"
+bool SimulatorInput::loadOcvSocCurveCSV(const QString &filePath)
 {
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        qWarning() << "Failed to open file:" << filePath;
-        emit loadError("Cannot open: " + filePath);
-        return false;
-    }
-
-    QTextStream in(&file);
-    in.readLine(); // Preskoči header (Flag,Exe)
-
-    algoFlags.clear();
-
-    while (!in.atEnd()) {
-        QString line = in.readLine().trimmed();
-        if (line.isEmpty()) continue;
-
-        QStringList parts = line.split(",");
-        if (parts.size() < 2) continue; // Sigurnosna provera
-
-        algoFlags_t p; // Koristi ime strukture koje smo definisali
-
-        // 1. Konverzija String -> Enum (Flag)
-        QString flagStr = parts[0].trimmed().toUpper();
-        if (flagStr == "P") {
-            p.flag = P;
-        } else {
-            p.flag = N;
-        }
-
-        // 2. Konverzija String -> Int (Exe)
-        p.exe = parts[1].toInt();
-
-        algoFlags.append(p);
-    }
-
-    file.close();
-    qDebug() << "Loaded" << algoFlags.size() << "flags from" << filePath;
-    emit fileLoadedOcvCSV();
-    return true;
-}
-
-bool SimulatorInput::loadOcvCSV(const QString &filePath)
-{
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        qWarning() << "Failed to open OCV SoC curve file:" << filePath;
-        emit loadError("Cannot open: " + filePath);
-        return false;
-    }
-
-    QTextStream in(&file);
-    in.readLine();
-
-    systemOcvSocCurve.clear();
-
-    while (!in.atEnd()) {
-        QString line = in.readLine().trimmed();
-        if (line.isEmpty()) continue;
-
+    QVector<ocvSocPoint_t> curve;
+    bool ok = readCsv(filePath, "OCV SoC curve", 1, [&](const QString &line) {
         QStringList parts = line.split(",", Qt::KeepEmptyParts);
+        // BUG-6: no size check, parts[1] is read unconditionally
+        curve.append({parts[0].toFloat(), parts[1].toFloat()});
+    });
+    if (!ok) return false;
 
-        ocvSocCurve_t p;
-        p.soc = parts[0].toFloat();
-        p.ocv = parts[1].toFloat();
-
-        systemOcvSocCurve.append(p);
-    }
-
-    file.close();
-
-    qDebug() << "File " << filePath << "loaded successfully";
-    emit fileLoadedOcvCSV();
+    ocvSocCurve = curve;
     return true;
 }
 
-const QVector<float>& SimulatorInput::getTime()    const { return systemTime; }
-const QVector<float>& SimulatorInput::getCurrent() const { return systemCurrent; }
-
-QVector<double> SimulatorInput::getCoefficientOcvPoly() const
+// Format: no header, "currentNoise[A],voltageNoise[V]"
+bool SimulatorInput::loadNoiseCSV(const QString &filePath)
 {
-    return systemCoeffcientOcvPoly;
+    QVector<noiseSample_t> samples;
+    bool ok = readCsv(filePath, "noise", 0, [&](const QString &line) {
+        QStringList parts = line.split(",");
+        if (parts.size() < 2) return;
+
+        samples.append({parts[0].toFloat(), parts[1].toFloat()});
+    });
+    if (!ok) return false;
+
+    noise += samples;   // BUG-7: appended, not replaced -> reloading keeps the old data first
+    return true;
 }
 
-QVector<batteryParamaters_t> SimulatorInput::getBatteryParams() const
+// Format: 1 header line ("Flag,Exe"), then "<N|P>,<algo index>"
+bool SimulatorInput::loadAlgoDynamicsCSV(const QString &filePath)
 {
-    return batteryParams;
-}
+    QVector<algoDynamicsEntry_t> dynamics;
+    bool ok = readCsv(filePath, "algo flags", 1, [&](const QString &line) {
+        QStringList parts = line.split(",");
+        if (parts.size() < 2) return;
 
-QVector<ocvSocCurve_t> SimulatorInput::getOcvSocCurve() const
-{
-    return systemOcvSocCurve;
-}
+        algoDynamicsEntry_t entry;
+        // BUG-5: only "P" is recognised, "S" (and anything else) becomes N
+        entry.flag      = (parts[0].trimmed().toUpper() == "P") ? CURRENT_FLAG_P : CURRENT_FLAG_N;
+        entry.algoIndex = parts[1].toInt();
+        dynamics.append(entry);
+    });
+    if (!ok) return false;
 
-int SimulatorInput::getNumberOfSamples() const{ return numberOfCurrentSamples;}
+    algoDynamics = dynamics;
+    return true;
+}

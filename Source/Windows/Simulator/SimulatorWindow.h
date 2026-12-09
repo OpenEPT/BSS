@@ -2,96 +2,109 @@
 #define SIMULATORWND_H
 
 #include <QMainWindow>
-#include <QPushButton>
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QTimer>
-#include <QFileDialog>
-#include <QDebug>
-#include <QToolButton>
-#include <QDockWidget>
-#include <QTabBar>
-#include <QMenu>
+#include <QList>
 #include <QVector>
+#include <QString>
+#include <QColor>
+#include <QSharedPointer>
+#include <QAtomicInt>
+#include <QElapsedTimer>
 
 #include "Windows/Plot/plot.h"
 #include "Processing/Simulator/SimulatorContainer.h"
 
-typedef enum simulationState_e{
-    SIMULATION_UNINIT  = 0,
-    SIMULATION_PLAYING = 1,
-    SIMULATION_STOPPED = 2,
-    SIMULATION_PAUSED  = 3
+class QPushButton;
+class QToolButton;
+class QDockWidget;
+class QLabel;
+class QProgressBar;
+class LogConsole;
+class QTableWidget;
+class QTimer;
+class QActionGroup;
+class QDialog;
+
+/*******************************************************************************
+ * Types
+ ******************************************************************************/
+typedef enum simulationState_e {
+    SIMULATION_UNINITIALIZED = 0,
+    SIMULATION_PLAYING       = 1,
+    SIMULATION_STOPPED       = 2,
+    SIMULATION_PAUSED        = 3
 } simulationState_e;
 
-typedef struct SimulatorCurrent_t {
-    QVector<double> system;
-    QVector<double> battery;
-    QVector<double> platform;
-} SimulatorCurrent_t;
+typedef enum ledColor_e {
+    LED_GREY,
+    LED_GREEN,
+    LED_RED,
+    LED_YELLOW
+} ledColor_e;
 
-typedef struct SimulatorVoltage_t {
-    QVector<double> battery;
-} SimulatorVoltage_t;
+/* All samples of one offline simulation, used for plotting. */
+typedef struct simulatorSamples_t {
+    QVector<double> time;              // [s]
+    struct {
+        QVector<double> system;        // [A]
+        QVector<double> battery;       // [A]
+        QVector<double> platform;      // [A]
+    } current;
+    struct {
+        QVector<double> battery;       // [V]
+    } voltage;
+    struct {
+        QVector<double> system;        // [%] reference from system current
+        QVector<double> battery;       // [%] reference from battery current
+        QVector<double> algo;          // [%] output of the algorithm
+    } soc;
+} simulatorSamples_t;
 
-typedef struct SimulatorSoC_t {
-    QVector<double> system;
-    QVector<double> battery;
-    QVector<double> algoSoc;
-} SimulatorSoC_t;
-
-
-typedef struct SimulatorSample_t {
-    QVector<double>    time;
-    SimulatorCurrent_t current;
-    SimulatorVoltage_t voltage;
-    SimulatorSoC_t     soc;
-    electricCharges_t  electricCharge;
-} SimulatorSample_t;
-
-
-typedef struct postSimulationAnalysys_t {
+/* Error of the algo SoC against the battery reference SoC (all in [%]). */
+typedef struct postSimulationAnalysis_t {
     double rmse            = 0.0;
     double mae             = 0.0;
     double bias            = 0.0;
     double stdDev          = 0.0;
+    double maxErr          = 0.0;
     double sumSquaredError = 0.0;
     double sumAbsError     = 0.0;
     double sumError        = 0.0;
-    double maxErr          = 0.0;
-} postSimulationAnalysys_t;
+} postSimulationAnalysis_t;
 
-/*******************************************************************************
- * AlgoTab - Algorithm Subsystem Block
- ******************************************************************************/
+/* Results shown in the Simulator Log dialog: sections of label/value rows. */
+typedef struct resultRow_t {
+    QString label;
+    QString value;
+    bool    highlight = false;   // key value, shown with a colored background
+} resultRow_t;
+
+typedef struct resultSection_t {
+    QString              title;   // with unit, e.g. "Voltage [V]"
+    QVector<resultRow_t> rows;
+} resultSection_t;
+
+/* One row of the "Algo Configuration" table. */
+typedef struct algoTableRow_t {
+    algoType_e       algo       = ALGO_TYPE_K0;
+    platformType_e   platform   = PLATFORM_ESP32;
+    algoPeriodMode_e periodMode = ALGO_PERIOD_FROM_FILE;
+    int              period     = 100;   // [samples], used only in ALGO_PERIOD_FIXED
+    int              batteryMah = 457;   // TODO: not used by the simulation yet (BUG-10)
+} algoTableRow_t;
+
+/* One simulated algo (one row of the config table) in offline mode. */
 typedef struct algoTab_t {
-    uint64_t                 sampleNum = 0;
-    algoTimeTableDuration_e  algo;
+    algoType_e               algo              = ALGO_TYPE_CC;
+    platformType_e           platform          = PLATFORM_ESP32;
     QString                  algoName;
     QString                  platformName;
-    platform_current_mah_e   platformEnum    = PLATFORM_CURRENT_ESP;
-    BatteryModel            *batteryModel    = nullptr;
-    TimeTable               *timeTable       = nullptr;
-    PlatformCurrent         *platformCurrent = nullptr;
-    SimulatorContainer      *container       = nullptr;
-    SimulatorSample_t        simulatorSample;
-    postSimulationAnalysys_t postSimulationAnalysys;
-    double avgBatteryCurr = 0.0;
-    double avgSystemCurr  = 0.0;
+    SimulatorContainer      *container         = nullptr;
+    simulatorSamples_t       samples;
+    postSimulationAnalysis_t analysis;
+    uint64_t                 sampleNum         = 0;
+    double                   avgBatteryCurrent = 0.0;   // [A]
+    double                   avgSystemCurrent  = 0.0;   // [A]
 } algoTab_t;
-
-struct algoTableRow_t {
-    QString algoText;
-    QString platformText;
-    QString modeText;
-    QString periodText;
-    QString batteryText;
-    QVariant algoData;
-    QVariant platformData;
-    QVariant modeData;
-    int      periodValue;
-    QVariant batteryData;
-};
 
 /*******************************************************************************
  * SimulatorWnd
@@ -103,162 +116,143 @@ class SimulatorWnd : public QMainWindow
 public:
     explicit SimulatorWnd(QWidget *parent = nullptr);
 
-private slots:
-
-    // On buttons clicked that directly manipulate simulation
-    void onPlayClicked();
-    void onStopClicked();
-    void onPauseClicked();
-    void onSpeedUpClicked();
-
-    // This are 3 buttons that opens a config windows
-    void onConfigClicked();
-    void onLogInfoClicked();
-    void onSimuSettingsClicked();
-
-    // Window for output results from config simulation settings
-    void onOutputSimulationChecked();
-
-    // Other functionality
-    void onTimerTick();
-    void onLedTimerTimeout();
-    void redistributeDocks();
-    void startOfflineSimulation();
-
-
-    double getSimulationEndSoC()  { return endSoC;     }
-    double getSimulationInitSoC() { return initialSoC; }
-
-    void setLed(QLabel *led,
-                const QString &color = "None",
-                simulationState_e simulationState = SIMULATION_UNINIT);
-
-    QTableWidget* createResultsTable(algoTab_t tab,
-                                    double avgBat,
-                                    double avgSys,
-                                    lastSimulationStepsValues finalResults,
-                                    float timeElapsed,
-                                    int totalSamples,
-                                    const QString &algoName,
-                                    const QString &platformName);
-
 signals:
     void sigPlay();
     void sigStop();
     void sigPause();
     void sigSpeedUp();
-    void sigOpenOuputWindow();
+    void sigOpenOutputWindow();
+
+private slots:
+    // Simulation control buttons
+    void onPlayClicked();
+    void onStopClicked();
+    void onPauseClicked();
+    void setSpeedFactor(int factor);
+
+    // Buttons that open dialogs
+    void onConfigClicked();
+    void onLogInfoClicked();
+    void onSimulationSettingsClicked();
+
+    // Window with the SoC error of every algo
+    void onOutputSimulationChecked();
+
+    void onTimerTick();
+    void onLedTimerTimeout();
+    void onLivePlotTimeout();
+    void setupOnlineGraphs();
+    void finishOnlineSimulation();
+    bool stepOnline();
+    bool loadAlgoTabsWithProgress();
+    void   startRunProgress();
+    void   updateRunProgress(double fraction, double simTimeS);
+    void   finishRunProgress(bool done);
+    double runFractionOf(const SimulatorContainer *c, int sample) const;
 
 private:
-    void replotActiveTab();
+    // ── UI construction ──────────────────────────────────────────────────────
+    void         createToolBar();
+    void         createPlotsAndDocks();
+    void         createStatusBar();
+    Plot        *createPlot(const QString &title, const QString &yLabel);
+    QDockWidget *createDock(const QString &title, QWidget *content);
+    QList<QDockWidget *> plotDocks() const;
+
+    // ── UI state ─────────────────────────────────────────────────────────────
+    void setToolBarEnabled(bool play, bool stop, bool pause, bool speedUp,
+                           bool config, bool logInfo, bool simulationSettings);
+    void setPlayStatus(ledColor_e color, const QString &text);
+    void setLed(QLabel *led, ledColor_e color);
+    void redistributeDocks();
+
+    // ── Simulation ───────────────────────────────────────────────────────────
+    void configureContainer(SimulatorContainer *container, const algoTableRow_t &row,
+                            const QString &flagsPath, bool offline);
+    void startOfflineSimulation();
+    void finishOfflineTab(int tabIndex, double avgBatteryCurrent, double avgSystemCurrent,
+                          const simulatorSamples_t &samples,
+                          int tabCount, QSharedPointer<QAtomicInt> finishedCount);
     void clearAlgoTabs();
 
-    // This is visibility list for all algo in simulation settings that choose if algo needs to be plot
-    QList<bool> visibleAlgosInCompare;
+    // ── Results ──────────────────────────────────────────────────────────────
+    bool          isAlgoVisible(int tabIndex) const;
+    void          replotAlgoComparison();
+    QVector<resultSection_t> computeResults(const algoTab_t &tab) const;
+    QTableWidget *createResultsTable(const QStringList &columns,
+                                     const QVector<QVector<resultSection_t>> &results);
 
-    QList<bool> visibleOutputInSimulationSettings;
-
-    // Saving tagle from config settings to know which algo's are previous choosed
-    QList<algoTableRow_t> savedAlgoTableRows;
-
-    QDialog *outputDialog = nullptr;
-
-    // ── Toolbar ───────────────────────────────────────────────────────────────
+    // ── Toolbar ──────────────────────────────────────────────────────────────
     QPushButton *playBtn;
     QPushButton *stopBtn;
     QPushButton *pauseBtn;
-    QPushButton *loadBtn;
     QPushButton *speedUpBtn;
-    QToolButton *logInfoBtn;
+    QActionGroup *speedActions;
     QToolButton *configBtn;
+    QToolButton *logInfoBtn;
     QToolButton *simulationSettingsBtn;
 
-    // ── Shared plots (dock content, reused for all algos) ─────────────────────
+    // ── Plots (shared by all algos) ──────────────────────────────────────────
     Plot *currentBatteryPlot;
-    Plot *currentPlatformPlot;
     Plot *currentSystemPlot;
+    Plot *currentPlatformPlot;
     Plot *voltagePlot;
     Plot *socPlot;
-    Plot *socErrorDiffPlot = nullptr;
+    Plot *socErrorDiffPlot = nullptr;   // lives in outputDock
 
-    // ── Dock widgets ──────────────────────────────────────────────────────────
+    // ── Docks ────────────────────────────────────────────────────────────────
     QDockWidget *currentBatteryDock;
     QDockWidget *currentSystemDock;
     QDockWidget *currentPlatformDock;
     QDockWidget *voltageDock;
     QDockWidget *socDock;
-    QDockWidget *socAlgoDiffDock;
     QDockWidget *logDock;
-    QDockWidget *tabDock;
 
-    // ── Log console ───────────────────────────────────────────────────────────
-    QTextEdit *logConsole;
+    LogConsole *logConsole;
+    QDockWidget *outputDock = nullptr;
 
-    // ── File paths ────────────────────────────────────────────────────────────
-    QString currPath;
-    QString polynomsPath;
-    QString ocvSOCPath;
-    QString parametersPath;
-    QString noisePath;
-    QString flagPath;
-    QString selectedPlatform;
-
-    // ── Status bar ────────────────────────────────────────────────────────────
+    // ── Status bar ───────────────────────────────────────────────────────────
     QLabel       *ledConfigLabel;
     QLabel       *ledPlaySimulationLabel;
     QLabel       *statusConfigLabel;
     QLabel       *statusPlaySimulationLabel;
     QProgressBar *progressBar;
 
-    // ── Multi-algo data ───────────────────────────────────────────────────────
-    QList<algoTab_t> algoTabs;
+    // ── Input file paths ─────────────────────────────────────────────────────
+    QString currentPath;
+    QString ocvPolyPath;
+    QString ocvSocPath;
+    QString parametersPath;
+    QString noisePath;
 
-    // ── Online mode (single container, kept for compatibility) ────────────────
-    BatteryModel       *batteryModel;
-    PlatformCurrent    *platformCurrent;
-    TimeTable          *timeTable;
-    SimulatorContainer *simulatorContainer;
+    // ── Config / display settings ────────────────────────────────────────────
+    QList<algoTableRow_t> savedAlgoTableRows;          // restored when config opens again
+    QList<bool>           visibleAlgosInCompare;       // per algo tab, default true
+    bool                  showSocErrorOutput = true;
 
-    // ── Timers ────────────────────────────────────────────────────────────────
+    // ── Simulation ───────────────────────────────────────────────────────────
+    QList<algoTab_t>    algoTabs;              // offline mode, one per table row
+
     QTimer *ledTimer;
-    QTimer *timer;
-    QTimer *offlineTimer;
+    QTimer *timer;                             // online mode step timer
+    QTimer *livePlotTimer;                     // online mode plot refresh
 
-    // ── State ─────────────────────────────────────────────────────────────────
-    simulationState_e currentSimState;
-    bool   ledBlinkState   = false;
-    bool   isOfflineMode   = false;
-    int    timerPeriodMs;
-    int    currentSample;
-    double averageBatteryCurr = 0.0;
-    double averageSystemCurr  = 0.0;
-    double initialSoC = 1.0;
-    double endSoC     = 0.0;
-    algoTimeTableDuration_e algoSelected = LP;
+    simulationState_e currentSimState = SIMULATION_UNINITIALIZED;
+    bool   ledBlinkState = false;
+    bool   isOfflineMode = false;
+    int    timerPeriodMs = 10;
+    int    speedFactor   = 1;                  // online: simulation steps per timer tick
+    int    currentSample = 0;
+
+    // Run progress shown in the status bar (percent, simulated time, elapsed, time left)
+    QElapsedTimer runClock;
+    QElapsedTimer pauseClock;
+    qint64        pausedMs        = 0;
+    double        runFraction     = 0.0;   // 0..1
+    double        runSimTimeS     = 0.0;
+    double        runTotalSimTimeS = 0.0;
+    double initialSoC    = 1.0;
+    double endSoC        = 0.0;
 };
-
-
-// ── Protypes of functions ─────────────────────────────────────────────────────────────────
-
-/* This function is handler that is being called when we call either qDebug, qWarning, qCritical...
-    We installed this handler with function qInstallMessageHandler in constructor of our class SimWind */
-void logHandler(QtMsgType type, const QMessageLogContext &, const QString &msg);
-
-
-/* This function only formats in QString totalSeconds in format :
- * hh:mm:ss
-   We use this in tables for logging time of each algo etc... */
-static QString formatSeconds(float totalSeconds);
-
-
-/* Extract based on time table algo name and returns that string */
-static QString algoTabName(algoTimeTableDuration_e algo);
-
-
-// Gives hardcoded file paths for each algo
-static QString algoFlagsPath(algoTimeTableDuration_e algo);
-
-// Hardcoded output path based on time table of algo
-static QString algoOutputPath(algoTimeTableDuration_e algo);
 
 #endif // SIMULATORWND_H

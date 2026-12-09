@@ -1,145 +1,126 @@
 #ifndef ALGO_H
 #define ALGO_H
-#include <QVector>
+
 #include <QObject>
-#include "AlgoLibrary/Kalman/kalman0.h"
-#include "AlgoLibrary/Kalman/kalman_adaptive.h"
-#include "TimeTable.h"
-#include "SimulatorInputProcessing.h"
+#include <QVector>
+#include "AlgoLibrary/Core/Kalman/kalman0.h"
+#include "AlgoLibrary/Core/Adaptive/adaptive.h"
+#include "AlgoLibrary/Core/CoulombCounter/coulomb_counter.h"
+#include "SimulatorTypes.h"
 
-
-//  ── Typedefs  ─────────────────────────────────────────────────────────────────
-typedef struct algoCurrentInfo_t {
-    current_flag_e flag;
-    double currentPlatform;
-    float time = 0;
-} algoCurrentInfo_t;
-
-typedef enum {
-    ALGO_PREPROCESSING_INACTIVE   = 0,
-    ALGO_PREPROCESSING_TRANSITION = 1,
-    ALGO_PREPROCESSING_ACTIVE     = 2,
-} algoPreprocessingState_e;
-
-typedef enum {
-    ALGO_PROCESSING_IDLE    = 0,
-    ALGO_PROCESSING_RUNNING = 1,
-} algoProcessingState_e;
-
-typedef enum {
-    ALGO_POSTPROCESSING_IDLE    = 0,
-    ALGO_POSTPROCESSING_RUNNING = 1,
-    ALGO_POSTPROCESSING_DONE    = 2,
-} algoPostprocessingState_e;
-
-typedef struct {
-    algoPreprocessingState_e  preprocessing;
-    algoProcessingState_e     processing;
-    algoPostprocessingState_e postprocessing;
-} algoStates_t;
-
-// Internal algo state machine state
-typedef enum {
-    ALGO_INACTIVE,
-    ALGO_WAITING_VE,
-    ALGO_PROCESSING,
-    ALGO_POSTPROCESSING
-} algoInternalState_e;
-
-typedef enum {
-    ALGO_PERIOD_FROM_FILE   = 0,  // Read period from file N/P flag
-    ALGO_PERIOD_FIXED       = 1,  // Fixed period configured by user
-} algoPeriodMode_e;
-
-typedef struct algoConfig_t {
-    algoPeriodMode_e periodMode = ALGO_PERIOD_FROM_FILE;
-    int              fixedPeriod = 100;     // We can configure period if it's fixed
-    void            *userData   = nullptr;  // For custom logic
-} algoConfig_t;
-
-
-//  ── Class  ─────────────────────────────────────────────────────────────────
-
-class Algo : public QObject {
+/*******************************************************************************
+ * Algo - SoC estimation algorithm with its execution scheduling.
+ *
+ * Every simulation step runs three phases, each split into a "system" part
+ * (scheduling, timing, platform current) and a "user" part (the estimator):
+ *
+ *   preProcessing()   called by BatteryCurrentGenerator, decides the flag
+ *   processing()      called when the voltage estimator is done
+ *   postProcessing()  called at the end of processing()
+ *
+ * Execution cycle:
+ *   P flag (rising edge) -> latch the cycle, request platform current
+ *   processing           -> ask TimeTable for the duration of the algo
+ *   postProcessing       -> after cyclesPerExecution steps release the latch
+ ******************************************************************************/
+class Algo : public QObject
+{
     Q_OBJECT
+
 public:
-    // default read from file with config
-    explicit Algo(algoTimeTableDuration_e whitchAlgo, algoConfig_t config, void *userInitParams, QObject *p = nullptr);
+    explicit Algo(algoType_e initialTimingAlgo, const algoConfig_t &config, QObject *parent = nullptr);
 
-    void algoInit(const algoConfig_t &config);
-    void algoInitUser(void *initiParams);
-
-    void setAlgoDynamics(const QVector<algoFlags_t>& flags);
-    void algoReset(float socReference = 1.0f);
+    void setDynamics(const QVector<algoDynamicsEntry_t> &dynamics);
+    void setEstimatorAlgo(algoType_e algo) { estimatorAlgo = algo; }
+    void reset(float initialSoc = 1.0f);
+    // Sensor errors for the next processing step (see SENSOR_* in SimulatorTypes.h)
+    void setMeasurementNoise(const noiseSample_t &n) { measNoise = n; }
 
     algoCurrentInfo_t preProcessing();
-    void              processing(double vBat, double iBat);
-    void              postProcessing();
 
-    algoCurrentInfo_t preProcessingSystem();
-    void              processingSystem(double iBat);
-    void              postProcessingSystem();
+    double getAlgoChargeMah() const { return algoChargeMah; }
+    // Platform current of the previous step, averaged over the 10 ms sample:
+    // current * execution time / 10 ms (the MCU is busy only for that part of the step)
+    float  getPlatformAvgCurrent() const { return platformAvgA; }
+    float  getPlatformCurrent() const    { return platformA; }
+    float  getSocOutput()     const { return socOutput; }
 
-    void              preProcessingUser();
-    void              processingUser(double vBat, float iBat);
-    void              postProcessingUser();
-
-    double             getQBath();
-    static int algoNameToIndex(algoTimeTableDuration_e algo);
-
-    void setAlgo(algoTimeTableDuration_e algo);
-
-
-    // User getters
-    float getAlgoSoCOutput() const {return algoSocOutput;}
+    // Adaptive only: what ran in the current step (ALGO_TYPE_ADAPTIVE_CC / _CC_K0 / _CC_K2),
+    // ALGO_TYPE_ADAPTIVE when the adaptive method did not run in this step.
+    algoType_e getAdaptiveStepAlgo() const { return adaptiveStepAlgo; }
+    // Adaptive only: active Kalman (ALGO_TYPE_K0 / ALGO_TYPE_K2) after the step.
+    algoType_e getAdaptiveActiveKalman() const
+    { return adaptive.selected_kalman == 1 ? ALGO_TYPE_K0 : ALGO_TYPE_K2; }
 
 public slots:
     void onPlatformCurrentReady(double currentA);
     void onVoltageEstimatorDone(double vBat, float iSys, float iPlatform, float iBat, float soc);
-    void onAlgoDuration(int duration);
-    algoTimeTableDuration_e intToAlgoDuration(int index);
+    void onAlgoDurationReady(int durationUs);
 
 signals:
-    void getWitchAlgo(algoTimeTableDuration_e whitchAlgo);
-    void flagStatusChanged(current_flag_e activeFlag);
     void requestPlatformCurrent();
-    void preprocessingDone();
+    void algoExecutionStarted(algoType_e algo);
 
 private:
-    algoTimeTableDuration_e   currentAlgo;
-    algoConfig_t              algoConfig;
-    algoTimeTableDuration_e   algo;
-    QVector<algoFlags_t>      algoDynamics;
-    algoStates_t              algoStates;
-    algoInternalState_e       algoState    = ALGO_INACTIVE;
-    algoCurrentInfo_t         algoCurrentInfo;
+    noiseSample_t measNoise{0.0f, 0.0f};
+    double iMeasSum   = 0.0;     // [A] measured current summed since the last run
+    int    iMeasCount = 0;
+    float  platformAvgA = 0.0f;  // [A] platform current averaged over the last 10 ms step (-> battery)
+    float  platformA    = 0.0f;  // [A] platform current in the last step: the platform's current
+                                 //     (ESP32, STM32, ...) in every step the algo runs, else 0 (-> plot/CSV)
+    void processing(double vBat, double iBat);
+    void postProcessing();
 
-    current_flag_e  lastFlag                     = N;
-    current_flag_e  currentFlag                  = N;
-    current_flag_e  previousFlag                 = N;
+    // System part
+    algoCurrentInfo_t preProcessingSystem();
+    void              processingSystem();
+    void              postProcessingSystem();
+    void              updateFlags();
+    algoCurrentInfo_t publishCurrentInfo(currentFlag_e flag);
 
-    bool            calculateExeTimeInProcessing = false;
-    bool            ppSignalReady                = false;
-    bool            veReady                      = false;
-    bool            ppDone                       = false;
-    bool            nextCycleResetAlgoPeriod     = false;
+    // User part
+    void preProcessingUser()  {}
+    void processingUser(double vBat, float iBat);
+    void postProcessingUser() {}
 
-    int             fixedPeriodCounter           = 0;
-    int             currentDynIndex              = 0;
-    int             remainingSteps               = 0;
-    int             lastRemainingSteps           = 0;
-    int             ppCounter                    = 0;
-    int             ppCycles                     = 0;
-    int             algoPeriod                   = 1;
+    // ── Configuration ────────────────────────────────────────────────────────
+    algoConfig_t                 config;
+    QVector<algoDynamicsEntry_t> dynamics;
+    int                          dynamicsIndex      = 0;
+    int                          fixedPeriodCounter = 0;
 
-    float           algoDurationPerSample        = 0.0f;
-    double          qBath                        = 0.0f;
+    // BUG-2: two different algos - the duration comes from the flags file
+    // ("Exe" column), the estimator that runs is the one selected by the user.
+    algoType_e initialTimingAlgo;                // timingAlgo after reset()
+    algoType_e timingAlgo;                       // sent to TimeTable for the duration
+    algoType_e estimatorAlgo = ALGO_TYPE_CC;     // runs in processingUser()
 
+    // ── Flags ────────────────────────────────────────────────────────────────
+    currentFlag_e     currentFlag  = CURRENT_FLAG_N;
+    currentFlag_e     previousFlag = CURRENT_FLAG_N;
+    algoCurrentInfo_t currentInfo;
 
-    // User Algo
-    double           algoSocOutput               = 1.0;
+    // ── Execution cycle ──────────────────────────────────────────────────────
+    bool  cycleLatched                = false;  // execution in progress, output stays P
+    bool  processingRequested         = false;  // set on P rising edge
+    bool  voltageReady                = false;  // set by the voltage estimator
+    bool  requestDurationOnProcessing = false;
+    bool  resetPeriodOnNextCycle      = false;
+    int   cycleCounter                = 0;      // steps since the cycle started
+    int   cyclesPerExecution          = 0;      // steps one execution lasts
+    int   algoPeriod                  = 1;      // [samples] between two executions
+    float algoDurationS               = 0.0f;   // [s] duration of the current execution
+    double algoChargeMah              = 0.0;    // [mAh] charge consumed by the platform
+
+    // ── User algorithm ───────────────────────────────────────────────────────
+    double  socOutput = 1.0;
     Kalman0 k0;
     Kalman  k2;
+    CoulombCounter cc;
+
+    // Adaptive method (AlgoLibrary/Core/Adaptive/adaptive.c, Step API)
+    AdaptiveEstimator adaptive;
+    algoType_e        adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE;
 };
 
 #endif // ALGO_H

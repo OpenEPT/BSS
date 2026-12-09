@@ -2,118 +2,106 @@
 #define SIMULATORCONTAINER_H
 
 #include <QObject>
-#include "Processing/Simulator/SimulatorInputProcessing.h"
-#include "Processing/Simulator/BatteryModel.h"
-#include "Processing/Simulator/VoltageEstimator.h"
-#include "Processing/Simulator/SocReference.h"
-#include "Processing/Simulator/PlatformCurrent.h"
-#include "Processing/Simulator/BatteryCurrentGenerator.h"
-#include "Processing/Simulator/TimeTable.h"
-#include "Processing/Simulator/Algo.h"
-#include "Processing/Simulator/NoiseGenerator.h"
+#include <QFile>
+#include <QTextStream>
+#include <memory>
+#include "SimulatorTypes.h"
+#include "SimulatorInputProcessing.h"
+#include "NoiseGenerator.h"
+#include "SocReference.h"
+#include "BatteryModel.h"
+#include "PlatformCurrent.h"
+#include "TimeTable.h"
+#include "Algo.h"
+#include "BatteryCurrentGenerator.h"
+#include "VoltageEstimator.h"
 
-typedef struct lastSimulationStepsValues{
-    double lastIBat                  = 0.0;
-    double lastVBat                  = 0.0;
-    double lastISys                  = 0.0;
-    double lastIPlatform             = 0.0;
-    double lastSoC                   = 0.0;
-    double lastSoCIsys               = 0.0;
-    double lastElectricChargeBattery = 0.0;
-    double lastElectricChargeSystem  = 0.0;
-    double lastElectricChargeAlgo    = 0.0;
-
-    // User Algo soc return
-    double lastUserSocAlgoOutput     = 0.0;
-} lastSimulationStepsValues;
-
-typedef struct electricCharges_t{
-    double electricChargeBattery = 0.0;
-    double electricChargeSystem  = 0.0;
-    double electricChargeAlgo    = 0.0;
-} electricCharges_t;
-
+/*******************************************************************************
+ * SimulatorContainer - one complete simulation (one algo on one platform).
+ *
+ * Data flow of one step():
+ *   input current + noise -> BatteryCurrentGenerator (asks Algo for the flag)
+ *     -> VoltageEstimator (BatteryModel) -> Algo processing/post-processing
+ *     -> output CSV row + stepValues
+ ******************************************************************************/
 class SimulatorContainer : public QObject
 {
     Q_OBJECT
+
 public:
-    explicit SimulatorContainer(BatteryModel    *sharedBatteryModel,
-                                PlatformCurrent *sharedPlatformCurrent,
-                                TimeTable       *sharedTimeTable,
-                                QObject *parent = nullptr);
+    explicit SimulatorContainer(algoType_e     timeTableInitialAlgo,
+                                platformType_e platform,
+                                QObject       *parent = nullptr);
 
     bool loadFiles();
+    // Opens (truncates) a new output CSV; call before running the simulation
+    bool startOutput(const QString &path) { outputFilePath = path; return openOutputFile(); }
     void step();
-    void reset(double SocReference);
+    void reset(double initialSoc);
     bool isFinished() const;
 
-    // Setters
-    void setCurrentPath    (const QString &p) { currentFilePath = p;  }
-    void setParamsPath     (const QString &p) { paramsFilePath  = p;  }
-    void setOcvPolyPath    (const QString &p) { ocvPolyFilePath = p;  }
-    void setOcvSocPath     (const QString &p) { ocvSocFilePath  = p;  }
-    void setNoisePath      (const QString &p) { noisePath       = p;  }
-    void setFlagsPath      (const QString &p) { flagPath        = p;  }
-    void setOutputPath     (const QString &p) { outputFilePath  = p;  }
-    void setOfflineMode    (bool val)         { offlineMode     = val;}
-    void setPlatformCurrent(platform_current_mah_e pc) { platformCurr->setPlatformCurrent(pc); }
-    void setAlgoSelected   (algoTimeTableDuration_e algo);
+    // ── Setters ──────────────────────────────────────────────────────────────
+    void setCurrentPath (const QString &path) { currentFilePath = path; }
+    void setParamsPath  (const QString &path) { paramsFilePath  = path; }
+    void setOcvPolyPath (const QString &path) { ocvPolyFilePath = path; }
+    void setOcvSocPath  (const QString &path) { ocvSocFilePath  = path; }
+    void setNoisePath   (const QString &path) { noiseFilePath   = path; }
+    void setFlagsPath   (const QString &path) { flagsFilePath   = path; }
+    void setOutputPath  (const QString &path) { outputFilePath  = path; }
+    void setOfflineMode (bool offline)        { offlineMode     = offline; }
+    void setPlatform    (platformType_e platform) { platformCurrent->setPlatform(platform); }
+    void setSelectedAlgo(algoType_e algo)         { selectedAlgo = algo; }
 
-    // Getters
-    double getTimeS()       const { return timeS; }
-    double getIBat()        const { return lastValues.lastIBat; }
-    double getVBat()        const { return lastValues.lastVBat; }
-    double getISys()        const { return lastValues.lastISys; }
-    double getIPlatform()   const { return lastValues.lastIPlatform; }
-    double getSoC()         const { return lastValues.lastSoC; }
-    double getSoCIsys()     const { return lastValues.lastSoCIsys; }
-    double getElectricChargeBattery() const { return lastValues.lastElectricChargeBattery; }
-    double getElectricChargeSystem()  const { return lastValues.lastElectricChargeSystem;  }
-    double getAlgoSoc() const {return lastValues.lastUserSocAlgoOutput;}
-    lastSimulationStepsValues getLastValuesOfSimulationStep() const { return lastValues; }
-    int    getNumberOfSamples() const { return inputProcessing->getNumberOfSamples(); }
+    // ── Getters ──────────────────────────────────────────────────────────────
+    float                         getTimeS()           const { return timeS; }
+    const simulationStepValues_t &getStepValues()      const { return stepValues; }
+    int                           getNumberOfSamples() const { return input.getNumberOfSamples(); }
 
 signals:
-    void dataSample(float timeS, double vBat, float iSys,
-                    float iPlatform, float iBat, float socPct, float socIsysPct);
-    void loadError(const QString &msg);
+    // Emitted every step in online mode only
+    void dataSample(float timeS, double vBat, float iSys, float iPlatform,
+                    float iBat, float socPct, float socSystemPct);
+    // Before each input file is loaded (step 0..stepCount-1); may come from a worker thread
+    void loadProgress(int step, int stepCount, const QString &what);   // e.g. "Current: x.csv"
+    void loadError(const QString &message);
     void loadSuccess();
 
 private:
-    // Owned
-    SimulatorInput          *inputProcessing;
-    VoltageEstimator        *voltageEstimator;
-    SocReference            *socReference;
-    BatteryCurrentGenerator *batteryCurrGen;
-    Algo                    *algo;
-    NoiseGenerator          *noiseGenerator;
+    bool openOutputFile();
+    void writeOutputRow(currentFlag_e flag, float iBat, double vBat, float iPlatform,
+                        float socSystemPct, float socBatteryPct, algoType_e algo,
+                        double chargeBattery, double chargeSystem, double chargeAlgo);
 
-    // Shared (not owned)
-    BatteryModel            *batteryModel;
-    PlatformCurrent         *platformCurr;
+    // ── Modules ──────────────────────────────────────────────────────────────
+    SimulatorInput           input;
+    NoiseGenerator           noiseGenerator{input};
+    SocReference             systemSocReference;   // SoC from the system current only
+    BatteryModel             batteryModel;
+    PlatformCurrent         *platformCurrent;
     TimeTable               *timeTable;
+    Algo                    *algo;
+    BatteryCurrentGenerator *batteryCurrentGenerator;
+    VoltageEstimator        *voltageEstimator;
 
-    // Output file
-    QFile       *outputFile   = nullptr;
-    QTextStream *outputStream = nullptr;
-    QString      outputFilePath = "/home/filip/Projects/Master/Output/output.csv"; // default
-
-    // File paths
+    // ── Files ────────────────────────────────────────────────────────────────
     QString currentFilePath;
     QString paramsFilePath;
     QString ocvPolyFilePath;
     QString ocvSocFilePath;
-    QString noisePath;
-    QString flagPath;
+    QString noiseFilePath;
+    QString flagsFilePath;
+    QString outputFilePath = "/home/filip/Projects/Master/Output/output.csv";
 
-    // State
-    algoTimeTableDuration_e currentAlgo;
-    algoTimeTableDuration_e algoSelectContainer;
-    lastSimulationStepsValues lastValues;
-    electricCharges_t electricCharges;
-    bool  offlineMode      = false;
-    float timeS            = 0.0f;
-    int   globalSampleIndex = 0;
+    std::unique_ptr<QFile>       outputFile;
+    std::unique_ptr<QTextStream> outputStream;   // null if the output file could not be opened
+
+    // ── State ────────────────────────────────────────────────────────────────
+    algoType_e             selectedAlgo = ALGO_TYPE_CC;
+    bool                   offlineMode  = false;
+    int                    sampleIndex  = 0;
+    float                  timeS        = 0.0f;
+    electricCharges_t      charges;      // running sums, cleared by reset()
+    simulationStepValues_t stepValues;   // snapshot of the last step
 };
 
 #endif // SIMULATORCONTAINER_H

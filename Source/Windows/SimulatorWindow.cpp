@@ -4,31 +4,31 @@
 SimulatorWnd::SimulatorWnd(QWidget *parent)
     : QWidget(parent)
 {
-    // 1. Glavni vertikalni layout
+    // 1. Main vertical layout
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
 
-    // 2. Gornji horizontalni layout sa dugmadima
-    // Gornji red sa dugmadima
+    // 2. Top horizontal layout with buttons
+    // Top row with buttons
     QHBoxLayout *topLayout = new QHBoxLayout();
 
-    // Napravi dugmad
+    // Create the buttons
     mPlayBtn  = new QPushButton("Play");
     mStopBtn  = new QPushButton("Stop");
     mPauseBtn = new QPushButton("Pause");
     mLoadBtn  = new QPushButton("Load");
 
-    // Dodaj dugmad u horizontalni layout
+    // Add the buttons to the horizontal layout
     topLayout->addWidget(mPlayBtn);
     topLayout->addWidget(mStopBtn);
     topLayout->addWidget(mPauseBtn);
     topLayout->addWidget(mLoadBtn);
-    topLayout->addStretch(); // gurni dugmad ulevo
+    topLayout->addStretch(); // push the buttons to the left
 
-    // Dodaj topLayout u mainLayout
+    // Add topLayout to mainLayout
     mainLayout->addLayout(topLayout);
 
-    // 3. Napravi dugmad i dodaj ih u topLayout
-    // Napravi plotove
+    // 3. Create the buttons and add them to topLayout
+    // Create the plots
     mCurrentPlot = new Plot(500, 200, false, this);
     mVoltagePlot  = new Plot(500, 200, false, this);
 
@@ -40,7 +40,7 @@ SimulatorWnd::SimulatorWnd(QWidget *parent)
     mVoltagePlot->setYLabel("[V]");
     mVoltagePlot->setXLabel("[s]");
 
-    // Dodaj plotove u mainLayout
+    // Add the plots to mainLayout
     mainLayout->addWidget(mCurrentPlot);
     mainLayout->addWidget(mVoltagePlot);
 
@@ -73,7 +73,7 @@ void SimulatorWnd::onPauseClicked()
 
 void SimulatorWnd::onLoadClicked()
 {
-    // Otvori file dialog
+    // Open the file dialog
     QString filePath = QFileDialog::getOpenFileName(
         this,
         "Open Current CSV",
@@ -81,6 +81,6 @@ void SimulatorWnd::onLoadClicked()
         "CSV files (*.csv)"
         );
     if(!filePath.isEmpty()) {
-        // emit signal sa putanjom
+        // emit signal with the path
     }
 }

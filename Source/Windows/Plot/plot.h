@@ -12,28 +12,28 @@
 #define PLOT_AXIS_WIDTH             2
 #define PLOT_AXIS_TICK_LENGTH       3
 
-// ── Axis tick/label font (brojevi na osama: 0, 500, 1000...) ─────────────
+// ── Axis tick/label font (numbers on the axes: 0, 500, 1000...) ─────────────
 #define PLOT_TICK_LABEL_FONT_SIZE   14
 #define PLOT_TICK_LABEL_FONT_WEIGHT QFont::Normal
 #define PLOT_TICK_LABEL_FONT_FAMILY "Timew New Roman"
 #define PLOT_TICK_LABEL_FONT \
 QFont(PLOT_TICK_LABEL_FONT_FAMILY, PLOT_TICK_LABEL_FONT_SIZE, PLOT_TICK_LABEL_FONT_WEIGHT)
 
-// ── Axis label font (jedinice: [s], [V], [A]) ────────────────────────────
+// ── Axis label font (units: [s], [V], [A]) ────────────────────────────
 #define PLOT_AXIS_LABEL_FONT_SIZE   14
 #define PLOT_AXIS_LABEL_FONT_WEIGHT QFont::Normal
 #define PLOT_AXIS_LABEL_FONT_FAMILY "Timew New Roman"
 #define PLOT_AXIS_LABEL_FONT \
     QFont(PLOT_AXIS_LABEL_FONT_FAMILY, PLOT_AXIS_LABEL_FONT_SIZE, PLOT_AXIS_LABEL_FONT_WEIGHT)
 
-// ── Axis title font (naziv ose: Battery Current, SoC...) ─────────────────
+// ── Axis title font (axis name: Battery Current, SoC...) ─────────────────
 #define PLOT_AXIS_TITLE_FONT_SIZE   14
 #define PLOT_AXIS_TITLE_FONT_WEIGHT QFont::DemiBold
 #define PLOT_AXIS_TITLE_FONT_FAMILY "Timew New Roman"
 #define PLOT_AXIS_TITLE_FONT \
     QFont(PLOT_AXIS_TITLE_FONT_FAMILY, PLOT_AXIS_TITLE_FONT_SIZE, PLOT_AXIS_TITLE_FONT_WEIGHT)
 
-// ── Title font (naslov grafika) ───────────────────────────────────────────
+// ── Title font (plot title) ───────────────────────────────────────────
 #define PLOT_TITLE_FONT_SIZE        14
 #define PLOT_TITLE_FONT_WEIGHT      QFont::Bold
 #define PLOT_TITLE_FONT_FAMILY      "Timew New Roman"
@@ -93,12 +93,16 @@ public:
     int         graphCount() { return plot->graphCount(); }
     QCPGraph*   getGraph(int index) { return plot->graph(index); }
     void setGraphDataOnly(int graphIndex, QVector<double> data, QVector<double> keys);
+    // Live plotting: append one or more points to a graph without replotting;
+    // refreshLive() then rescales and replots once (if tracking/replot is active).
+    void appendGraphDataOnly(int graphIndex, const QVector<double> &data, const QVector<double> &keys);
+    void refreshLive();
 
-    // ── Runtime font setteri ──────────────────────────────────────────────
-    void        setAxisLabelFont(const QFont &font);   // brojevi na osama
-    void        setAxisTitleFont(const QFont &font);   // naziv ose [s], [V]
-    void        setTitleFont(const QFont &font);       // naslov grafika
-    void        setLegendFont(const QFont &font);      // legenda
+    // ── Runtime font setters ──────────────────────────────────────────────
+    void        setAxisLabelFont(const QFont &font);   // numbers on the axes
+    void        setAxisTitleFont(const QFont &font);   // axis name [s], [V]
+    void        setTitleFont(const QFont &font);       // plot title
+    void        setLegendFont(const QFont &font);      // legend
 
 signals:
     void        sigScatterKeyAndName(QString name, double key);
@@ -111,6 +115,7 @@ private slots:
     void        onMoveGraph();
     void        onTrackGraph();
     void        onSaveGraph();
+    void        onXRangeChanged(const QCPRange &range);
 
 private:
     QCustomPlot     *plot;
@@ -142,6 +147,18 @@ private:
     bool        scatterGraphAdded;
 
     void        setButtonStyle();
+
+    // Level of detail: graphs with many points keep the full data here and
+    // the graph itself only holds a min/max decimated copy of the visible range.
+    QHash<QCPGraph *, QSharedPointer<QCPGraphDataContainer>> lodFull;
+    bool        lodUpdating = false;
+    void        setGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values);
+    void        appendGraphLod(QCPGraph *g, const QVector<double> &keys, const QVector<double> &values,
+                               bool refill = true);
+    void        fillLod(QCPGraph *g, QCPGraphDataContainer::const_iterator begin,
+                        QCPGraphDataContainer::const_iterator end);
+    void        lodShowFullRange();
+    void        lodRescaleDone();
 };
 
 #endif // PLOT_H

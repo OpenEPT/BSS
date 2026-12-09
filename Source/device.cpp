@@ -223,7 +223,7 @@ bool Device::setResolution(device_adc_resolution_t resolution)
         break;
     }
     if(!controlLink->executeCommand(command, &response, 1000)) return false;
-    //Proveriti da li je ok, ako nije vratiti false, ako jeste vratiti true
+    //Check whether it is ok: if not return false, if it is return true
     if(response != "OK"){
         return false;
     }
