@@ -3,7 +3,7 @@
 #include <QFileInfo>
 #include <QDebug>
 
-SimulatorContainer::SimulatorContainer(algoType_e     timeTableInitialAlgo,
+SimulatorContainer::SimulatorContainer(algoId_t       algoId,
                                        platformType_e platform,
                                        QObject       *parent)
     : QObject(parent)
@@ -12,8 +12,9 @@ SimulatorContainer::SimulatorContainer(algoType_e     timeTableInitialAlgo,
     config.periodMode = ALGO_PERIOD_FROM_FILE;
 
     platformCurrent         = new PlatformCurrent(platform, this);
-    timeTable               = new TimeTable(timeTableInitialAlgo, this);
-    algo                    = new Algo(ALGO_TYPE_K2, config, this);   // BUG-2: timing algo always starts as K2
+    selectedAlgo            = algoId;
+    timeTable               = new TimeTable(AlgoRegistry::name(algoId), this);
+    algo                    = new Algo(config, this);
     batteryCurrentGenerator = new BatteryCurrentGenerator(this);
     voltageEstimator        = new VoltageEstimator(this);
 
@@ -72,7 +73,7 @@ bool SimulatorContainer::openOutputFile()
 }
 
 void SimulatorContainer::writeOutputRow(currentFlag_e flag, float iBat, double vBat, float iPlatform,
-                                        float socSystemPct, float socBatteryPct, algoType_e algo,
+                                        float socSystemPct, float socBatteryPct,
                                         double chargeBattery, double chargeSystem, double chargeAlgo)
 {
     if (!outputStream) return;
@@ -84,8 +85,8 @@ void SimulatorContainer::writeOutputRow(currentFlag_e flag, float iBat, double v
                   << iPlatform                        << ","
                   << socSystemPct                     << ","
                   << socBatteryPct                    << ","
-                  << algoTypeName(algo)               << ","
-                  << TimeTable::totalDurationUs(algo) << ","
+                  << timeTable->getLastName()         << ","
+                  << timeTable->getLastDurationUs()   << ","
                   << chargeBattery                    << ","
                   << chargeSystem                     << ","
                   << chargeAlgo                       << ","
@@ -188,7 +189,7 @@ void SimulatorContainer::step()
     // BUG-3: the "battery charge" column gets the algo charge
     writeOutputRow(batteryCurrentGenerator->getOutputFlag(),
                    currents.iBat, vBat, currents.iPlatform,
-                   socSystemPct, socBatteryPct, timeTable->getLastAlgo(),
+                   socSystemPct, socBatteryPct,
                    algo->getAlgoChargeMah(), charges.system, charges.algo);
 
     stepValues.iBat       = currents.iBat;
@@ -199,7 +200,7 @@ void SimulatorContainer::step()
     stepValues.socSystem  = socSystemPct;
     stepValues.charge     = charges;
     stepValues.algoSoc    = algo->getSocOutput();
-    stepValues.adaptiveStepAlgo = algo->getAdaptiveStepAlgo();
+    stepValues.algoLevel  = algo->getStepLevel();
 
     sampleIndex++;
 }
@@ -215,6 +216,7 @@ void SimulatorContainer::reset(double initialSoc)
     systemSocReference.set(initialSoc);
     batteryModel.reset(initialSoc);
     algo->reset(initialSoc);
+    timeTable->reset(AlgoRegistry::name(selectedAlgo));
 }
 
 bool SimulatorContainer::isFinished() const

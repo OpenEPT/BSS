@@ -3,11 +3,7 @@
 
 #include <QObject>
 #include <QVector>
-// Algo prebuilt library headers (libs/include/algo is on INCLUDEPATH, see OpenEPT.pro)
-#include "Core/methods/k0/kalman0.h"
-#include "Core/methods/k2/kalman.h"
-#include "Core/methods/adaptive/adaptive.h"
-#include "Core/methods/cc/coulomb_counter.h"
+#include "AlgoRegistry.h"
 #include "SimulatorTypes.h"
 
 /*******************************************************************************
@@ -30,10 +26,12 @@ class Algo : public QObject
     Q_OBJECT
 
 public:
-    explicit Algo(algoType_e initialTimingAlgo, const algoConfig_t &config, QObject *parent = nullptr);
+    explicit Algo(const algoConfig_t &config, QObject *parent = nullptr);
+    ~Algo() override;
 
     void setDynamics(const QVector<algoDynamicsEntry_t> &dynamics);
-    void setEstimatorAlgo(algoType_e algo) { estimatorAlgo = algo; }
+    // Algorithm that runs in processingUser(): index in AlgoRegistry
+    void setEstimatorAlgo(algoId_t id);
     void reset(float initialSoc = 1.0f);
     // Sensor errors for the next processing step (see SENSOR_* in SimulatorTypes.h)
     void setMeasurementNoise(const noiseSample_t &n) { measNoise = n; }
@@ -47,12 +45,8 @@ public:
     float  getPlatformCurrent() const    { return platformA; }
     float  getSocOutput()     const { return socOutput; }
 
-    // Adaptive only: what ran in the current step (ALGO_TYPE_ADAPTIVE_CC / _CC_K0 / _CC_K2),
-    // ALGO_TYPE_ADAPTIVE when the adaptive method did not run in this step.
-    algoType_e getAdaptiveStepAlgo() const { return adaptiveStepAlgo; }
-    // Adaptive only: active Kalman (ALGO_TYPE_K0 / ALGO_TYPE_K2) after the step.
-    algoType_e getAdaptiveActiveKalman() const
-    { return adaptive.selected_kalman == 1 ? ALGO_TYPE_K0 : ALGO_TYPE_K2; }
+    // Execution level the algorithm reported in the current step, -1 if it did not run
+    int    getStepLevel()     const { return stepLevel; }
 
 public slots:
     void onPlatformCurrentReady(double currentA);
@@ -61,7 +55,8 @@ public slots:
 
 signals:
     void requestPlatformCurrent();
-    void algoExecutionStarted(algoType_e algo);
+    // levelName / execTimeUs: what the algorithm reported for this execution
+    void algoExecutionStarted(const QString &levelName, int execTimeUs);
 
 private:
     noiseSample_t measNoise{0.0f, 0.0f};
@@ -91,11 +86,10 @@ private:
     int                          dynamicsIndex      = 0;
     int                          fixedPeriodCounter = 0;
 
-    // BUG-2: two different algos - the duration comes from the flags file
-    // ("Exe" column), the estimator that runs is the one selected by the user.
-    algoType_e initialTimingAlgo;                // timingAlgo after reset()
-    algoType_e timingAlgo;                       // sent to TimeTable for the duration
-    algoType_e estimatorAlgo = ALGO_TYPE_CC;     // runs in processingUser()
+    // The duration of an execution is reported by the algorithm itself
+    // (openept_algo_output_t::exec_time_us), the "Exe" column is not used.
+    QString lastLevelName;                       // sent to TimeTable
+    int     lastExecTimeUs = 0;                  // [us] sent to TimeTable
 
     // ── Flags ────────────────────────────────────────────────────────────────
     currentFlag_e     currentFlag  = CURRENT_FLAG_N;
@@ -114,15 +108,11 @@ private:
     float algoDurationS               = 0.0f;   // [s] duration of the current execution
     double algoChargeMah              = 0.0;    // [mAh] charge consumed by the platform
 
-    // ── User algorithm ───────────────────────────────────────────────────────
-    double  socOutput = 1.0;
-    kalman0_t         k0;
-    kalman_t          k2;
-    coulomb_counter_t cc;
-
-    // Adaptive method (Core/methods/adaptive/adaptive.c, Step API)
-    adaptive_estimator_t adaptive;
-    algoType_e        adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE;
+    // ── User algorithm (opaque, from AlgoRegistry) ───────────────────────────
+    const openept_algo_desc_t *estimator      = nullptr;
+    void                      *estimatorState = nullptr;
+    double                     socOutput      = 1.0;
+    int                        stepLevel      = -1;
 };
 
 #endif // ALGO_H
