@@ -31,9 +31,25 @@ extern "C" {
 
 #define OPENEPT_ALGO_API_VERSION	1u	/*!< Bumped on any change of this header */
 
-/** @brief Parameters from the shared parameter base, given at create */
+/**
+ * @brief	Battery parameters from the shared parameter base (BSS-DataStorage:
+ * 			inputs/battery/ocv_poly_10.csv and parameters.csv), given at create.
+ * 			Every field is optional: 0 / NULL keeps the algorithm's built-in value.
+ * 			The arrays are copied; they need not outlive the create call.
+ */
 typedef struct {
-	double capacity_mAh;	/*!< Battery capacity [mAh]; <= 0 = algorithm default */
+	double        capacity_mAh;		/*!< Battery capacity [mAh] */
+
+	const double *ocv_poly;			/*!< OCV(SoC) polynomial, highest power first, SoC in [0..1] */
+	uint32_t      ocv_poly_n;		/*!< Number of coefficients (order + 1) */
+
+	uint32_t      regions;			/*!< Number of R/C regions (rows of parameters.csv) */
+	const double *region_soc_pct;	/*!< Upper SoC of each region [%], descending ("DoD [%]" column) */
+	const double *r_slow;			/*!< [Ohm] */
+	const double *c_slow;			/*!< [F] */
+	const double *r_fast;			/*!< [Ohm] */
+	const double *c_fast;			/*!< [F] */
+	const double *r_series;			/*!< Series resistance [Ohm] ("R Average" column) */
 } openept_algo_params_t;
 
 /** @brief Measurements handed to one execution of the algorithm */
