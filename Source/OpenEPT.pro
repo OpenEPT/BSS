@@ -17,10 +17,18 @@ win32 {
     LIBS     += -lws2_32
 }
 
-# Algo submodule (OpenEPT/Algo, feature/cmake layout). Library headers include
-# each other relative to Source/ (e.g. "Parameters/core/k0/k0_config.h").
-ALGO = AlgoLibrary/Source
-INCLUDEPATH += $$PWD/$$ALGO
+# Algo (SoC estimation) is linked as a prebuilt static library; only its public
+# headers are in the repo (libs/include/algo). Rebuild with tools/make_algo_lib.sh.
+INCLUDEPATH += $$PWD/../libs/include/algo
+DEPENDPATH  += $$PWD/../libs/include/algo
+unix:!macx {
+    LIBS           += $$PWD/../libs/linux/libalgo.a -lm
+    PRE_TARGETDEPS += $$PWD/../libs/linux/libalgo.a
+}
+win32 {
+    LIBS           += $$PWD/../libs/win/libalgo.a
+    PRE_TARGETDEPS += $$PWD/../libs/win/libalgo.a
+}
 
 SOURCES += \
     Chart/qcustomplot.cpp \
@@ -57,26 +65,6 @@ SOURCES += \
     Windows/Simulator/DockTitleBar.cpp \
     Windows/Simulator/LogConsole.cpp \
     Windows/WSSelection/selectworkspace.cpp \
-    $$ALGO/Core/bsalgo.c \
-    $$ALGO/Core/methods/cc/coulomb_counter.c \
-    $$ALGO/Core/methods/k0/kalman0.c \
-    $$ALGO/Core/methods/k2/kalman.c \
-    #$$ALGO/Core/methods/k2/kalman_v2.c \ #OPTIMIZED pairing, use with matrix_v2.c
-    $$ALGO/Core/methods/adaptive/adaptive.c \
-    $$ALGO/Core/methods/adaptive/load_profiler.c \
-    $$ALGO/Core/operations/Matrix/matrix.c \
-    #$$ALGO/Core/operations/Matrix/matrix_v2.c \ #OPTIMIZED pairing, use with kalman_v2.c
-    $$ALGO/Core/operations/Poly/poly.c \
-    $$ALGO/Parameters/parameters_management.c \
-    $$ALGO/Parameters/battery/batteryparam.c \
-    $$ALGO/Parameters/battery/cells/cell_457mah.c \
-    $$ALGO/Parameters/core/cc/configs/cc_config1.c \
-    $$ALGO/Parameters/core/k0/configs/k0_config1.c \
-    $$ALGO/Parameters/core/k0/configs/k0_config2.c \
-    $$ALGO/Parameters/core/k2/configs/k2_config1.c \
-    $$ALGO/Parameters/core/k2/configs/k2_config2.c \
-    $$ALGO/Parameters/core/adaptive/configs/adaptive_config1.c \
-    $$ALGO/Platform/Profiler/profiler.c \
     device.cpp \
     devicecontainer.cpp \
     main.cpp \
@@ -118,26 +106,6 @@ HEADERS += \
     Windows/Simulator/DockTitleBar.h \
     Windows/Simulator/LogConsole.h \
     Windows/WSSelection/selectworkspace.h \
-    $$ALGO/Core/bsalgo.h \
-    $$ALGO/Core/methods/cc/coulomb_counter.h \
-    $$ALGO/Core/methods/k0/kalman0.h \
-    $$ALGO/Core/methods/k2/kalman.h \
-    $$ALGO/Core/methods/adaptive/adaptive.h \
-    $$ALGO/Core/methods/adaptive/load_profiler.h \
-    $$ALGO/Core/operations/Matrix/matrix_v2_inline.h \
-    $$ALGO/Core/operations/Matrix/matrix_types.h \
-    $$ALGO/Core/operations/Matrix/matrix.h \
-    $$ALGO/Core/operations/Matrix/matrix_v2.h \
-    $$ALGO/Core/operations/Poly/poly.h \
-    $$ALGO/Parameters/parameters_management.h \
-    $$ALGO/Parameters/battery/batteryparam.h \
-    $$ALGO/Parameters/battery/cells/cell_457mah.h \
-    $$ALGO/Parameters/core/cc/cc_config.h \
-    $$ALGO/Parameters/core/k0/k0_config.h \
-    $$ALGO/Parameters/core/k2/k2_config.h \
-    $$ALGO/Parameters/core/adaptive/adaptive_config.h \
-    $$ALGO/Parameters/other/other_parameters.h \
-    $$ALGO/Platform/Profiler/profiler.h \
     device.h \
     devicecontainer.h \
     openept.h

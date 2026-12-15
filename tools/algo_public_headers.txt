@@ -1,0 +1,16 @@
+Core/bsalgo.h
+Core/methods/adaptive/adaptive.h
+Core/methods/adaptive/load_profiler.h
+Core/methods/cc/coulomb_counter.h
+Core/methods/k0/kalman0.h
+Core/methods/k2/kalman.h
+Core/operations/Matrix/matrix_types.h
+Core/operations/Matrix/matrix_v2.h
+Core/operations/Poly/poly.h
+Parameters/battery/batteryparam.h
+Parameters/core/adaptive/adaptive_config.h
+Parameters/core/cc/cc_config.h
+Parameters/core/k0/k0_config.h
+Parameters/core/k2/k2_config.h
+Parameters/other/other_parameters.h
+Parameters/parameters_management.h
