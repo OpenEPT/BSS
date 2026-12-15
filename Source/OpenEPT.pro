@@ -18,7 +18,7 @@ win32 {
 }
 
 # Algo (SoC estimation) is linked as a prebuilt static library; only its public
-# headers are in the repo (libs/include/algo). Rebuild with tools/make_algo_lib.sh.
+# headers are in the repo (libs/include/algo). Updated by OpenEPT/Algo CI, see libs/README_algo.md.
 INCLUDEPATH += $$PWD/../libs/include/algo
 DEPENDPATH  += $$PWD/../libs/include/algo
 unix:!macx {
