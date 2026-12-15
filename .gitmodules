@@ -1,4 +1,0 @@
-[submodule "Source/AlgoLibrary"]
-	path = Source/AlgoLibrary
-	url = https://github.com/OpenEPT/Algo.git
-	branch = feature/cmake

@@ -3,7 +3,7 @@
 
 #include <QObject>
 #include <QVector>
-// Algo submodule (Source/AlgoLibrary/Source is on INCLUDEPATH, see OpenEPT.pro)
+// Algo prebuilt library headers (libs/include/algo is on INCLUDEPATH, see OpenEPT.pro)
 #include "Core/methods/k0/kalman0.h"
 #include "Core/methods/k2/kalman.h"
 #include "Core/methods/adaptive/adaptive.h"
