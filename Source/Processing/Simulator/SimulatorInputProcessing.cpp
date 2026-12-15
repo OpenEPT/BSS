@@ -76,6 +76,7 @@ bool SimulatorInput::loadOcvPolynomialCSV(const QString &filePath)
 bool SimulatorInput::loadParametersCSV(const QString &filePath)
 {
     QVector<batteryParameters_t> params;
+    algoBatteryColumns_t         cols;
     bool ok = readCsv(filePath, "parameters", 1, [&](const QString &line) {
         QStringList parts = line.split(",", Qt::KeepEmptyParts);
         if (parts.size() < 9) {
@@ -94,10 +95,18 @@ bool SimulatorInput::loadParametersCSV(const QString &filePath)
         p.rBorder   = parts[7].toFloat();
         p.rAverage  = parts[8].toFloat();
         params.append(p);
+
+        cols.socPct.append  (parts[1].toDouble());
+        cols.rSlow.append   (parts[2].toDouble());
+        cols.cSlow.append   (parts[3].toDouble());
+        cols.rFast.append   (parts[4].toDouble());
+        cols.cFast.append   (parts[5].toDouble());
+        cols.rAverage.append(parts[8].toDouble());
     });
     if (!ok) return false;
 
-    batteryParams = params;
+    batteryParams      = params;
+    algoBatteryColumns = cols;
     return true;
 }
 

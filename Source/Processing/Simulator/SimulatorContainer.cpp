@@ -137,7 +137,24 @@ bool SimulatorContainer::loadFiles()
     }
 
     algo->setDynamics(input.getAlgoDynamics());
-    algo->setEstimatorAlgo(selectedAlgo);
+    // Battery parameters for the algorithm: capacity + the loaded OCV polynomial
+    // and R/C regions (the arrays only need to live during create)
+    const QVector<double>       &poly = input.getOcvPolynomial();
+    const algoBatteryColumns_t  &rc   = input.getAlgoBatteryColumns();
+    openept_algo_params_t algoParams{};
+    algoParams.capacity_mAh = BATTERY_CAPACITY_MAH;
+    if (ALGO_PARAMS_FROM_INPUT_FILES) {
+        algoParams.ocv_poly       = poly.constData();
+        algoParams.ocv_poly_n     = static_cast<uint32_t>(poly.size());
+        algoParams.regions        = static_cast<uint32_t>(rc.socPct.size());
+        algoParams.region_soc_pct = rc.socPct.constData();
+        algoParams.r_slow         = rc.rSlow.constData();
+        algoParams.c_slow         = rc.cSlow.constData();
+        algoParams.r_fast         = rc.rFast.constData();
+        algoParams.c_fast         = rc.cFast.constData();
+        algoParams.r_series       = rc.rAverage.constData();
+    }
+    algo->setEstimatorAlgo(selectedAlgo, algoParams);
     batteryModel.init(input);
     voltageEstimator->init(&batteryModel);
 

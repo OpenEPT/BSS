@@ -24,6 +24,19 @@ from it. `Algo.cpp` only calls `step()` with the measured current, the mean
 current since the last run, the voltage and dt, and gets back the SoC, an
 execution level (plots/log) and the execution time on the MCU (TimeTable).
 
+## Battery parameters
+
+The algorithms get their battery parameters from the shared data storage
+(BSS-DataStorage), the same files the battery model reads: capacity,
+`inputs/battery/ocv_poly_10.csv` and `inputs/battery/parameters.csv`
+(`openept_algo_params_t`, filled in `SimulatorContainer::loadFiles`). Set
+`ALGO_PARAMS_FROM_INPUT_FILES = false` in `SimulatorTypes.h` to use the values
+built into the library instead.
+
+The data storage folder is found in this order: environment variable
+`BSS_DATA_STORAGE`, `~/BSS-DataStorage`, the former Params folder. Flags are read
+from the `flags/` folder of the storage that holds the selected current.
+
 ## Adding your own algorithm
 
 1. Copy `UserAlgos/example_cc.c`, implement `create`, `reset`, `step`,

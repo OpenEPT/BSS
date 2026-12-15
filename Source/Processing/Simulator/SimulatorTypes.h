@@ -16,6 +16,7 @@
 #define SIMULATORTYPES_H
 
 #include <QMetaType>
+#include <QVector>
 
 /*******************************************************************************
  * Constants
@@ -43,6 +44,10 @@ constexpr float  SENSOR_CURRENT_GAIN_ERR = 0.01f;    // +1 %
 // times the whole period, which misses everything in between.
 // CC (coulomb counting) always uses the single sample, so its period still matters.
 constexpr bool   KALMAN_USE_AVERAGE_CURRENT = true;
+// true: the SoC algorithms get the battery parameters (capacity, OCV polynomial,
+// R/C regions) from the loaded input files (BSS-DataStorage); false: they use
+// the values built into the Algo library.
+constexpr bool   ALGO_PARAMS_FROM_INPUT_FILES = true;
 
 // false: ONE reference battery for all algorithms. It is driven by the system
 // current only, so every tab has the identical, exact terminal voltage and SoC,
@@ -142,6 +147,17 @@ typedef struct batteryParameters_t {
     float rBorder;
     float rAverage;
 } batteryParameters_t;
+
+/* parameters.csv columns in double precision, handed to the SoC algorithm
+ * (openept_algo_params_t); the battery model keeps using batteryParameters_t. */
+typedef struct algoBatteryColumns_t {
+    QVector<double> socPct;     // "DoD [%]" column: upper SoC of the region [%]
+    QVector<double> rSlow;
+    QVector<double> cSlow;
+    QVector<double> rFast;
+    QVector<double> cFast;
+    QVector<double> rAverage;   // series resistance used by the algorithms
+} algoBatteryColumns_t;
 
 typedef struct ocvSocPoint_t {
     float soc;

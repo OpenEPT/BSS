@@ -22,8 +22,21 @@
 namespace {
 
 // ── Paths ────────────────────────────────────────────────────────────────────
-const QString PROJECT_DIR = "/home/filip/Projects/Master";
-const QString PARAMS_DIR  = PROJECT_DIR + "/Params";
+// Shared data storage (BSS-DataStorage on the Drive): battery parameters,
+// currents, noise and flags. Location, first one found:
+//   1. environment variable BSS_DATA_STORAGE
+//   2. ~/BSS-DataStorage
+//   3. the former Params folder
+QString findDataStorage()
+{
+    const QString env = qEnvironmentVariable("BSS_DATA_STORAGE");
+    if (!env.isEmpty() && QDir(env).exists()) return QDir(env).absolutePath();
+    const QString home = QDir::homePath() + "/BSS-DataStorage";
+    if (QDir(home).exists()) return home;
+    return "/home/filip/Projects/Master/Params";
+}
+
+const QString PARAMS_DIR  = findDataStorage();
 const QString INPUTS_DIR  = PARAMS_DIR + "/inputs";    // current/, battery/, noise/
 const QString FLAGS_DIR   = PARAMS_DIR + "/flags";     // <current name>/flags_<algo>.csv
 const QString OUTPUT_DIR  = PARAMS_DIR + "/outputs";   // <date_time>_<current name>/<ALGO>_<PLATFORM>.csv
@@ -135,7 +148,12 @@ QString algoFileTag(algoId_t algo)
  * Adaptive reads flags_adaptive.csv: P = run one adaptive step (CC every 30 ms). */
 QString algoFlagsPath(algoId_t algo, const QString &currentPath)
 {
-    const QString dir  = FLAGS_DIR + "/" + QFileInfo(currentPath).completeBaseName();
+    // Flags live in the same data storage as the current: <root>/inputs/current/x.csv
+    // -> <root>/flags/x/ (falls back to FLAGS_DIR)
+    QDir root = QFileInfo(currentPath).absoluteDir();
+    const bool inStorage = root.cdUp() && root.cdUp() && QDir(root.filePath("flags")).exists();
+    const QString flagsDir = inStorage ? root.filePath("flags") : FLAGS_DIR;
+    const QString dir  = flagsDir + "/" + QFileInfo(currentPath).completeBaseName();
     const QString path = QString("%1/flags_%2.csv").arg(dir, algoFileTag(algo).toLower());
     // Flags generated before LP was renamed to CC are still called flags_lp.csv
     if (!QFileInfo::exists(path) && algoFileTag(algo) == "CC"

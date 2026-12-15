@@ -13,7 +13,7 @@ Algo::~Algo()
 }
 
 // Creates the state of the selected algorithm; reset() sets its initial SoC
-void Algo::setEstimatorAlgo(algoId_t id)
+void Algo::setEstimatorAlgo(algoId_t id, const openept_algo_params_t &params)
 {
     if (estimator && estimatorState)
         estimator->destroy(estimatorState);
@@ -23,9 +23,6 @@ void Algo::setEstimatorAlgo(algoId_t id)
     lastLevelName  = AlgoRegistry::name(id);
     if (!estimator) return;
 
-    // Parameters from the shared parameter base
-    openept_algo_params_t params{};
-    params.capacity_mAh = BATTERY_CAPACITY_MAH;
     estimatorState = estimator->create(&params, socOutput);
 }
 

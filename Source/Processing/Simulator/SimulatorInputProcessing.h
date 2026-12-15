@@ -25,6 +25,7 @@ public:
     const QVector<float>               &getCurrent()         const { return systemCurrent;     }
     const QVector<double>              &getOcvPolynomial()   const { return ocvPolynomial;     }
     const QVector<batteryParameters_t> &getBatteryParams()   const { return batteryParams;     }
+    const algoBatteryColumns_t         &getAlgoBatteryColumns() const { return algoBatteryColumns; }
     const QVector<ocvSocPoint_t>       &getOcvSocCurve()     const { return ocvSocCurve;       }
     const QVector<algoDynamicsEntry_t> &getAlgoDynamics()    const { return algoDynamics;      }
     int                                 getNumberOfSamples() const { return systemCurrent.size(); }
@@ -41,6 +42,7 @@ private:
     QVector<double>              ocvPolynomial;   // highest power first
     QVector<ocvSocPoint_t>       ocvSocCurve;
     QVector<batteryParameters_t> batteryParams;
+    algoBatteryColumns_t         algoBatteryColumns;   // same file, double precision
     QVector<noiseSample_t>       noise;
     QVector<algoDynamicsEntry_t> algoDynamics;
 };

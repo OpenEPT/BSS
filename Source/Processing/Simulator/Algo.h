@@ -30,8 +30,9 @@ public:
     ~Algo() override;
 
     void setDynamics(const QVector<algoDynamicsEntry_t> &dynamics);
-    // Algorithm that runs in processingUser(): index in AlgoRegistry
-    void setEstimatorAlgo(algoId_t id);
+    // Algorithm that runs in processingUser(): index in AlgoRegistry, created
+    // with the battery parameters of the shared parameter base
+    void setEstimatorAlgo(algoId_t id, const openept_algo_params_t &params);
     void reset(float initialSoc = 1.0f);
     // Sensor errors for the next processing step (see SENSOR_* in SimulatorTypes.h)
     void setMeasurementNoise(const noiseSample_t &n) { measNoise = n; }
