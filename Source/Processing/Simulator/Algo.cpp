@@ -1,4 +1,53 @@
 #include "Algo.h"
+#include "Parameters/core/k0/k0_config.h"
+#include "Parameters/core/k2/k2_config.h"
+#include "Parameters/core/adaptive/adaptive_config.h"
+
+// KALMAN0_Init / KALMAN_Init no longer load P, Q and R (they come from the
+// method config now), so K0/K2 are initialised here, the same way
+// OPENEPT_BSAlgo_Init() does it in Core/bsalgo.c.
+//
+// SIM_KALMAN_LEGACY_NOISE = true keeps the process noise the simulator used
+// before the Algo feature/cmake reorganisation (old parameters_data.c values),
+// so K0/K2 results stay identical to the previous version.
+// false uses K0_CONFIG_1 / K2_CONFIG_1 from the Algo library as they are.
+static constexpr bool SIM_KALMAN_LEGACY_NOISE = true;
+static constexpr float_point_t LEGACY_K0_Q_SOC = 1.6420261917496052e-13;
+static constexpr float_point_t LEGACY_K2_Q_SOC = 4.105065479374013e-12;
+static constexpr float_point_t LEGACY_K2_Q_VF  = 0.0001;
+static constexpr float_point_t LEGACY_K2_Q_VS  = 0.00001;
+static void initK0(kalman0_t *k, float soc)
+{
+    const k0_config_t *cfg = K0_CONFIG_Default();
+    KALMAN0_Init(k);
+    k->x  = soc;
+    k->P  = cfg->p0;
+    k->Qk = PARAMETERS_SocDeviationAndVariance(cfg->target_soc_var);
+    k->Rk = cfg->r_meas;
+    if (SIM_KALMAN_LEGACY_NOISE)
+        k->Qk = LEGACY_K0_Q_SOC;
+}
+
+static void initK2(kalman_t *k, float soc)
+{
+    const k2_config_t *cfg = K2_CONFIG_Default();
+    KALMAN_Init(k);
+    k->x.data[0][0]  = soc;
+    k->x.data[1][0]  = 0.0f;
+    k->x.data[2][0]  = 0.0f;
+    k->Qk.data[0][0] = PARAMETERS_SocDeviationAndVariance(cfg->target_soc_var);
+    k->Qk.data[1][1] = cfg->q_vf;
+    k->Qk.data[2][2] = cfg->q_vs;
+    k->Rk.data[0][0] = cfg->r_meas;
+    k->P.data[0][0]  = cfg->p0[0];
+    k->P.data[1][1]  = cfg->p0[1];
+    k->P.data[2][2]  = cfg->p0[2];
+    if (SIM_KALMAN_LEGACY_NOISE) {
+        k->Qk.data[0][0] = LEGACY_K2_Q_SOC;
+        k->Qk.data[1][1] = LEGACY_K2_Q_VF;
+        k->Qk.data[2][2] = LEGACY_K2_Q_VS;
+    }
+}
 
 Algo::Algo(algoType_e initialTimingAlgo, const algoConfig_t &config, QObject *parent)
     : QObject(parent)
@@ -7,10 +56,10 @@ Algo::Algo(algoType_e initialTimingAlgo, const algoConfig_t &config, QObject *pa
     , timingAlgo(initialTimingAlgo)
 {
     // Placeholder start (1.0); every run calls reset(Initial SoC from the Config dialog)
-    KALMAN0_Init(&k0);
-    KALMAN_Init(&k2);
+    initK0(&k0, 1.0f);
+    initK2(&k2, 1.0f);
     COULOMB_COUNTER_Init(&cc, 1.0f);
-    KALMAN_ADAPTIVE_Init(&adaptive, 1.0f);
+    KALMAN_ADAPTIVE_Init(&adaptive, ADAPTIVE_CONFIG_Default(), 1.0f);
 }
 
 void Algo::setDynamics(const QVector<algoDynamicsEntry_t> &dynamics)
@@ -52,15 +101,12 @@ void Algo::reset(float initialSoc)
     // CC
     COULOMB_COUNTER_Init(&cc, initialSoc);
 
-    // K0 / K2: Init loads P, Q, R and x from Parameters/core_parameters.c (x = 1.0);
-    // the SoC state is then set to the configured initial SoC
-    KALMAN0_Init(&k0);
-    k0.x = initialSoc;
-    KALMAN_Init(&k2);
-    k2.x.data[0][0] = initialSoc;
+    // K0 / K2: P, Q, R from K0_CONFIG_1 / K2_CONFIG_1, SoC state = initial SoC
+    initK0(&k0, initialSoc);
+    initK2(&k2, initialSoc);
 
-    // Adaptive (its own CC, K0 and K2)
-    KALMAN_ADAPTIVE_Init(&adaptive, initialSoc);
+    // Adaptive (its own LP, K0 and K2), tuning from ADAPTIVE_CONFIG_1
+    KALMAN_ADAPTIVE_Init(&adaptive, ADAPTIVE_CONFIG_Default(), initialSoc);
     adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE;
 }
 
@@ -229,7 +275,7 @@ void Algo::processingUser(double vBat, float iBat)
 
     if (isAdaptiveAlgo(estimatorAlgo)) {
         // One CC execution; Kalman K0/K2 runs only when CC asks for it.
-        AdaptiveStepResult r = KALMAN_ADAPTIVE_Step(&adaptive, iBat, vBat);
+        adaptive_step_result_t r = KALMAN_ADAPTIVE_Step(&adaptive, iBat, vBat);
         switch (r.regime) {
         case ADAPTIVE_REGIME_LP_K0: adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE_CC_K0; break;
         case ADAPTIVE_REGIME_LP_K2: adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE_CC_K2; break;

@@ -17,6 +17,11 @@ win32 {
     LIBS     += -lws2_32
 }
 
+# Algo submodule (OpenEPT/Algo, feature/cmake layout). Library headers include
+# each other relative to Source/ (e.g. "Parameters/core/k0/k0_config.h").
+ALGO = AlgoLibrary/Source
+INCLUDEPATH += $$PWD/$$ALGO
+
 SOURCES += \
     Chart/qcustomplot.cpp \
     Links/controllink.cpp \
@@ -52,19 +57,26 @@ SOURCES += \
     Windows/Simulator/DockTitleBar.cpp \
     Windows/Simulator/LogConsole.cpp \
     Windows/WSSelection/selectworkspace.cpp \
-    AlgoLibrary/Core/CoulombCounter/coulomb_counter.c \
-    AlgoLibrary/Core/Kalman/kalman.c \
-    AlgoLibrary/Core/Kalman/kalman0.c \
-    #AlgoLibrary/Core/Kalman/kalman_v2.c \
-    AlgoLibrary/Core/Adaptive/adaptive.c \
-    AlgoLibrary/Core/Adaptive/load_profiler.c \
-    AlgoLibrary/ComplexOperations/Matrix/matrix.c \
-    #AlgoLibrary/ComplexOperations/Matrix/matrix_v2.c \ #Just matrix.c
-    AlgoLibrary/ComplexOperations/Poly/poly.c \
-    AlgoLibrary/Parameters/battery_parameters.c \
-    AlgoLibrary/Parameters/core_parameters.c \
-    AlgoLibrary/Parameters/parameters_management.c \
-    AlgoLibrary/Platform/Profiler/profiler.c \
+    $$ALGO/Core/bsalgo.c \
+    $$ALGO/Core/methods/cc/coulomb_counter.c \
+    $$ALGO/Core/methods/k0/kalman0.c \
+    $$ALGO/Core/methods/k2/kalman.c \
+    #$$ALGO/Core/methods/k2/kalman_v2.c \ #OPTIMIZED pairing, use with matrix_v2.c
+    $$ALGO/Core/methods/adaptive/adaptive.c \
+    $$ALGO/Core/methods/adaptive/load_profiler.c \
+    $$ALGO/Core/operations/Matrix/matrix.c \
+    #$$ALGO/Core/operations/Matrix/matrix_v2.c \ #OPTIMIZED pairing, use with kalman_v2.c
+    $$ALGO/Core/operations/Poly/poly.c \
+    $$ALGO/Parameters/parameters_management.c \
+    $$ALGO/Parameters/battery/batteryparam.c \
+    $$ALGO/Parameters/battery/cells/cell_457mah.c \
+    $$ALGO/Parameters/core/cc/configs/cc_config1.c \
+    $$ALGO/Parameters/core/k0/configs/k0_config1.c \
+    $$ALGO/Parameters/core/k0/configs/k0_config2.c \
+    $$ALGO/Parameters/core/k2/configs/k2_config1.c \
+    $$ALGO/Parameters/core/k2/configs/k2_config2.c \
+    $$ALGO/Parameters/core/adaptive/configs/adaptive_config1.c \
+    $$ALGO/Platform/Profiler/profiler.c \
     device.cpp \
     devicecontainer.cpp \
     main.cpp \
@@ -106,21 +118,26 @@ HEADERS += \
     Windows/Simulator/DockTitleBar.h \
     Windows/Simulator/LogConsole.h \
     Windows/WSSelection/selectworkspace.h \
-    AlgoLibrary/Core/CoulombCounter/coulomb_counter.h \
-    AlgoLibrary/Core/Kalman/kalman.h \
-    AlgoLibrary/Core/Kalman/kalman0.h \
-    AlgoLibrary/Core/Adaptive/adaptive.h \
-    AlgoLibrary/Core/Adaptive/load_profiler.h \
-    AlgoLibrary/ComplexOperations/Matrix/matrix_v2_inline.h \
-    AlgoLibrary/ComplexOperations/Matrix/matrix_types.h \
-    AlgoLibrary/ComplexOperations/Matrix/matrix.h \
-    #AlgoLibrary/ComplexOperations/Matrix/matrix_v2.h \ #Just matrix.h
-    AlgoLibrary/ComplexOperations/Poly/poly.h \
-    AlgoLibrary/Parameters/battery_parameters.h \
-    AlgoLibrary/Parameters/core_parameters.h \
-    AlgoLibrary/Parameters/other_parameters.h \
-    AlgoLibrary/Parameters/parameters_management.h \
-    AlgoLibrary/Platform/Profiler/profiler.h \
+    $$ALGO/Core/bsalgo.h \
+    $$ALGO/Core/methods/cc/coulomb_counter.h \
+    $$ALGO/Core/methods/k0/kalman0.h \
+    $$ALGO/Core/methods/k2/kalman.h \
+    $$ALGO/Core/methods/adaptive/adaptive.h \
+    $$ALGO/Core/methods/adaptive/load_profiler.h \
+    $$ALGO/Core/operations/Matrix/matrix_v2_inline.h \
+    $$ALGO/Core/operations/Matrix/matrix_types.h \
+    $$ALGO/Core/operations/Matrix/matrix.h \
+    $$ALGO/Core/operations/Matrix/matrix_v2.h \
+    $$ALGO/Core/operations/Poly/poly.h \
+    $$ALGO/Parameters/parameters_management.h \
+    $$ALGO/Parameters/battery/batteryparam.h \
+    $$ALGO/Parameters/battery/cells/cell_457mah.h \
+    $$ALGO/Parameters/core/cc/cc_config.h \
+    $$ALGO/Parameters/core/k0/k0_config.h \
+    $$ALGO/Parameters/core/k2/k2_config.h \
+    $$ALGO/Parameters/core/adaptive/adaptive_config.h \
+    $$ALGO/Parameters/other/other_parameters.h \
+    $$ALGO/Platform/Profiler/profiler.h \
     device.h \
     devicecontainer.h \
     openept.h
