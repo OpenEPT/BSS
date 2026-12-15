@@ -134,12 +134,16 @@ QString algoDisplayName(algoId_t algo)
     return n.isEmpty() ? QString("Unknown") : n;
 }
 
-/* Algo name used in file names: letters, digits and '_' only (e.g. K0, Adaptive) */
+/* Algo name used in file names: letters and digits, every other run of
+ * characters becomes one '_' (e.g. "K0", "Adaptive", "User CC (example)" -> "User_CC_example") */
 QString algoFileTag(algoId_t algo)
 {
-    QString tag = AlgoRegistry::name(algo);
-    for (QChar &c : tag)
-        if (!c.isLetterOrNumber()) c = '_';
+    QString tag;
+    for (const QChar c : AlgoRegistry::name(algo)) {
+        if (c.isLetterOrNumber())  tag += c;
+        else if (!tag.endsWith('_')) tag += '_';
+    }
+    while (tag.endsWith('_')) tag.chop(1);
     return tag.isEmpty() ? QString("Unknown") : tag;
 }
 
@@ -154,12 +158,22 @@ QString algoFlagsPath(algoId_t algo, const QString &currentPath)
     const bool inStorage = root.cdUp() && root.cdUp() && QDir(root.filePath("flags")).exists();
     const QString flagsDir = inStorage ? root.filePath("flags") : FLAGS_DIR;
     const QString dir  = flagsDir + "/" + QFileInfo(currentPath).completeBaseName();
-    const QString path = QString("%1/flags_%2.csv").arg(dir, algoFileTag(algo).toLower());
-    // Flags generated before LP was renamed to CC are still called flags_lp.csv
-    if (!QFileInfo::exists(path) && algoFileTag(algo) == "CC"
-        && QFileInfo::exists(dir + "/flags_lp.csv"))
-        return dir + "/flags_lp.csv";
-    return path;
+    const QString tag  = algoFileTag(algo).toLower();
+
+    // 1. the algorithm's own flags
+    // 2. flags_default.csv: generic flags for algorithms without their own
+    //    (e.g. user algorithms)
+    // 3. the CC flags (run every sample); flags generated before LP was
+    //    renamed to CC are still called flags_lp.csv
+    const QString candidates[] = {
+        QString("%1/flags_%2.csv").arg(dir, tag),
+        dir + "/flags_default.csv",
+        dir + "/flags_cc.csv",
+        dir + "/flags_lp.csv",
+    };
+    for (const QString &path : candidates)
+        if (QFileInfo::exists(path)) return path;
+    return candidates[0];
 }
 
 /* One folder per Play: Params/outputs/<yyyy-MM-dd_HH-mm-ss>_<current name>/ */
@@ -795,6 +809,7 @@ void SimulatorWnd::onConfigClicked()
         const QString pickedCurrent = fileRows[0].edit->text();
         QStringList missing;
         for (const algoTableRow_t &row : rows) {
+            if (row.periodMode == ALGO_PERIOD_FIXED) continue;   // Fixed mode needs no flags
             const QString f = algoFlagsPath(row.algo, pickedCurrent);
             if (!QFileInfo::exists(f) && !missing.contains(f)) missing << f;
         }
@@ -990,6 +1005,7 @@ void SimulatorWnd::configureContainer(SimulatorContainer *container, const algoT
     container->setNoisePath(noisePath);
     container->setFlagsPath(flagsPath);
     container->setSelectedAlgo(row.algo);
+    container->setPeriodMode(row.periodMode, row.period);
     container->setPlatform(row.platform);
     container->setOfflineMode(offline);
 }

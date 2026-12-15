@@ -99,9 +99,11 @@ void SimulatorContainer::writeOutputRow(currentFlag_e flag, float iBat, double v
  ******************************************************************************/
 bool SimulatorContainer::loadFiles()
 {
+    const bool fixedPeriod = (periodMode == ALGO_PERIOD_FIXED);
     const QString *requiredPaths[] = { &paramsFilePath, &ocvPolyFilePath, &ocvSocFilePath,
                                        &currentFilePath, &noiseFilePath, &flagsFilePath };
     for (const QString *path : requiredPaths) {
+        if (fixedPeriod && path == &flagsFilePath) continue;   // no flags in Fixed mode
         if (path->isEmpty()) {
             emit loadError("Not all file paths are set");
             return false;
@@ -125,9 +127,11 @@ bool SimulatorContainer::loadFiles()
         { &SimulatorInput::loadNoiseCSV,         noiseFilePath,   "Failed to load noise CSV",     "Noise"      },
         { &SimulatorInput::loadAlgoDynamicsCSV,  flagsFilePath,   "Failed to load flag CSV",      "Flags"      },
     };
-    const int stepCount = int(sizeof(loadSteps) / sizeof(loadSteps[0]));
+    // Fixed mode does not read the flags file (last step)
+    const int stepCount = int(sizeof(loadSteps) / sizeof(loadSteps[0])) - (fixedPeriod ? 1 : 0);
     int       stepIndex = 0;
     for (const loadStep_t &step : loadSteps) {
+        if (stepIndex >= stepCount) break;
         emit loadProgress(stepIndex++, stepCount,
                           QString("%1: %2").arg(step.name, QFileInfo(step.path).fileName()));
         if (!(input.*step.load)(step.path)) {
@@ -136,7 +140,8 @@ bool SimulatorContainer::loadFiles()
         }
     }
 
-    algo->setDynamics(input.getAlgoDynamics());
+    algo->setPeriodMode(periodMode, fixedPeriodSamples);
+    algo->setDynamics(fixedPeriod ? QVector<algoDynamicsEntry_t>{} : input.getAlgoDynamics());
     // Battery parameters for the algorithm: capacity + the loaded OCV polynomial
     // and R/C regions (the arrays only need to live during create)
     const QVector<double>       &poly = input.getOcvPolynomial();

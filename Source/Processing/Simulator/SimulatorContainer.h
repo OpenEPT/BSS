@@ -49,6 +49,8 @@ public:
     void setFlagsPath   (const QString &path) { flagsFilePath   = path; }
     void setOutputPath  (const QString &path) { outputFilePath  = path; }
     void setOfflineMode (bool offline)        { offlineMode     = offline; }
+    // ALGO_PERIOD_FIXED: the algorithm runs every fixedPeriod samples, no flags file needed
+    void setPeriodMode  (algoPeriodMode_e mode, int fixedPeriod) { periodMode = mode; fixedPeriodSamples = fixedPeriod; }
     void setPlatform    (platformType_e platform) { platformCurrent->setPlatform(platform); }
     void setSelectedAlgo(algoId_t id)             { selectedAlgo = id; }
 
@@ -98,6 +100,8 @@ private:
     // ── State ────────────────────────────────────────────────────────────────
     algoId_t               selectedAlgo = 0;
     bool                   offlineMode  = false;
+    algoPeriodMode_e       periodMode   = ALGO_PERIOD_FROM_FILE;
+    int                    fixedPeriodSamples = 100;
     int                    sampleIndex  = 0;
     float                  timeS        = 0.0f;
     electricCharges_t      charges;      // running sums, cleared by reset()

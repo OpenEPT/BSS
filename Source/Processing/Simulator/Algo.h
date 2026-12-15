@@ -30,6 +30,8 @@ public:
     ~Algo() override;
 
     void setDynamics(const QVector<algoDynamicsEntry_t> &dynamics);
+    void setPeriodMode(algoPeriodMode_e mode, int fixedPeriod)
+    { config.periodMode = mode; config.fixedPeriod = fixedPeriod > 0 ? fixedPeriod : 1; }
     // Algorithm that runs in processingUser(): index in AlgoRegistry, created
     // with the battery parameters of the shared parameter base
     void setEstimatorAlgo(algoId_t id, const openept_algo_params_t &params);
