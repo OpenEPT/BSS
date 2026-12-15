@@ -3,9 +3,11 @@
 
 #include <QObject>
 #include <QVector>
-#include "AlgoLibrary/Core/Kalman/kalman0.h"
-#include "AlgoLibrary/Core/Adaptive/adaptive.h"
-#include "AlgoLibrary/Core/CoulombCounter/coulomb_counter.h"
+// Algo submodule (Source/AlgoLibrary/Source is on INCLUDEPATH, see OpenEPT.pro)
+#include "Core/methods/k0/kalman0.h"
+#include "Core/methods/k2/kalman.h"
+#include "Core/methods/adaptive/adaptive.h"
+#include "Core/methods/cc/coulomb_counter.h"
 #include "SimulatorTypes.h"
 
 /*******************************************************************************
@@ -114,12 +116,12 @@ private:
 
     // ── User algorithm ───────────────────────────────────────────────────────
     double  socOutput = 1.0;
-    Kalman0 k0;
-    Kalman  k2;
-    CoulombCounter cc;
+    kalman0_t         k0;
+    kalman_t          k2;
+    coulomb_counter_t cc;
 
-    // Adaptive method (AlgoLibrary/Core/Adaptive/adaptive.c, Step API)
-    AdaptiveEstimator adaptive;
+    // Adaptive method (Core/methods/adaptive/adaptive.c, Step API)
+    adaptive_estimator_t adaptive;
     algoType_e        adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE;
 };
 
