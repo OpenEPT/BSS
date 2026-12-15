@@ -77,13 +77,8 @@ const QList<QColor> SOC_ERROR_COLORS = {
 };
 
 // ── Choices of the config dialog (label shown in combo box and table) ───────
-struct algoChoice_t { const char *label; algoType_e algo; };
-const algoChoice_t ALGO_CHOICES[] = {
-    { "K0",       ALGO_TYPE_K0             },
-    { "K2",       ALGO_TYPE_K2             },
-    { "CC",       ALGO_TYPE_CC             },
-    { "Adaptive", ALGO_TYPE_ADAPTIVE       },
-};
+// Algorithms are not listed here: they come from AlgoRegistry (prebuilt Algo
+// library + UserAlgos/).
 
 struct periodModeChoice_t { const char *label; algoPeriodMode_e mode; };
 const periodModeChoice_t PERIOD_MODE_CHOICES[] = {
@@ -102,11 +97,9 @@ enum algoTableColumn_e {
     ALGO_TABLE_COL_COUNT
 };
 
-QString algoChoiceLabel(algoType_e algo)
+QString algoChoiceLabel(algoId_t algo)
 {
-    for (const algoChoice_t &choice : ALGO_CHOICES)
-        if (choice.algo == algo) return choice.label;
-    return QString();
+    return AlgoRegistry::name(algo);
 }
 
 QString periodModeLabel(algoPeriodMode_e mode)
@@ -121,33 +114,26 @@ QString batteryLabel(int capacityMah)
     return QString("%1 mAh").arg(capacityMah);
 }
 
-/* Name used in the GUI. */
-QString algoDisplayName(algoType_e algo)
+/* Name used in the GUI: the name the algorithm gives itself. */
+QString algoDisplayName(algoId_t algo)
 {
-    if (isAdaptiveAlgo(algo)) return "Adaptive";
-    switch (algoEstimatorOf(algo)) {
-    case ALGO_TYPE_K0: return "K0";
-    case ALGO_TYPE_K2: return "K2";
-    case ALGO_TYPE_CC: return "CC";
-    default:           return "Unknown";
-    }
+    const QString n = AlgoRegistry::name(algo);
+    return n.isEmpty() ? QString("Unknown") : n;
 }
 
-/* Short algo name used in file names: CC, K0, K2, Adaptive */
-QString algoFileTag(algoType_e algo)
+/* Algo name used in file names: letters, digits and '_' only (e.g. K0, Adaptive) */
+QString algoFileTag(algoId_t algo)
 {
-    if (isAdaptiveAlgo(algo)) return "Adaptive";
-    switch (algoEstimatorOf(algo)) {
-    case ALGO_TYPE_K0: return "K0";
-    case ALGO_TYPE_K2: return "K2";
-    default:           return "CC";
-    }
+    QString tag = AlgoRegistry::name(algo);
+    for (QChar &c : tag)
+        if (!c.isLetterOrNumber()) c = '_';
+    return tag.isEmpty() ? QString("Unknown") : tag;
 }
 
 /* Flags belong to a current: Params/flags/<current name>/flags_<algo>.csv
  * (written by make_current.py / make_flags.py).
  * Adaptive reads flags_adaptive.csv: P = run one adaptive step (CC every 30 ms). */
-QString algoFlagsPath(algoType_e algo, const QString &currentPath)
+QString algoFlagsPath(algoId_t algo, const QString &currentPath)
 {
     const QString dir  = FLAGS_DIR + "/" + QFileInfo(currentPath).completeBaseName();
     const QString path = QString("%1/flags_%2.csv").arg(dir, algoFileTag(algo).toLower());
@@ -221,7 +207,7 @@ algoTableRow_t readAlgoTableRow(const QTableWidget *table, int r)
     auto data = [&](algoTableColumn_e c) { return table->item(r, c)->data(Qt::UserRole).toInt(); };
 
     algoTableRow_t row;
-    row.algo       = static_cast<algoType_e>      (data(ALGO_TABLE_COL_ALGO));
+    row.algo       = static_cast<algoId_t>        (data(ALGO_TABLE_COL_ALGO));
     row.platform   = static_cast<platformType_e>  (data(ALGO_TABLE_COL_PLATFORM));
     row.periodMode = static_cast<algoPeriodMode_e>(data(ALGO_TABLE_COL_MODE));
     row.period     = data(ALGO_TABLE_COL_PERIOD);
@@ -633,8 +619,8 @@ void SimulatorWnd::onConfigClicked()
     QComboBox   *batteryCombo  = new QComboBox();
     QPushButton *addBtn        = new QPushButton("Add to list  →");
 
-    for (const algoChoice_t &choice : ALGO_CHOICES)
-        algoCombo->addItem(choice.label, (int)choice.algo);
+    for (algoId_t id = 0; id < AlgoRegistry::count(); id++)
+        algoCombo->addItem(AlgoRegistry::name(id), (int)id);
     for (int p = 0; p < PLATFORM_COUNT; p++)
         platformCombo->addItem(platformName((platformType_e)p), p);
     for (const periodModeChoice_t &choice : PERIOD_MODE_CHOICES)
@@ -699,7 +685,7 @@ void SimulatorWnd::onConfigClicked()
 
     connect(addBtn, &QPushButton::clicked, [=]() {
         algoTableRow_t row;
-        row.algo       = static_cast<algoType_e>      (algoCombo->currentData().toInt());
+        row.algo       = static_cast<algoId_t>        (algoCombo->currentData().toInt());
         row.platform   = static_cast<platformType_e>  (platformCombo->currentData().toInt());
         row.periodMode = static_cast<algoPeriodMode_e>(modeCombo->currentData().toInt());
         row.period     = periodSpin->value();

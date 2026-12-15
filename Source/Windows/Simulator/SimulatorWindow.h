@@ -85,7 +85,7 @@ typedef struct resultSection_t {
 
 /* One row of the "Algo Configuration" table. */
 typedef struct algoTableRow_t {
-    algoType_e       algo       = ALGO_TYPE_K0;
+    algoId_t         algo       = 0;     // index in AlgoRegistry
     platformType_e   platform   = PLATFORM_ESP32;
     algoPeriodMode_e periodMode = ALGO_PERIOD_FROM_FILE;
     int              period     = 100;   // [samples], used only in ALGO_PERIOD_FIXED
@@ -94,7 +94,7 @@ typedef struct algoTableRow_t {
 
 /* One simulated algo (one row of the config table) in offline mode. */
 typedef struct algoTab_t {
-    algoType_e               algo              = ALGO_TYPE_CC;
+    algoId_t                 algo              = 0;
     platformType_e           platform          = PLATFORM_ESP32;
     QString                  algoName;
     QString                  platformName;

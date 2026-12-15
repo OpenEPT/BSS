@@ -5,7 +5,7 @@
  * Single source of truth for every type that crosses a module boundary.
  * Naming convention used across the simulator:
  *   - types:       lowerCamelCase with suffix  _t (struct) / _e (enum)
- *   - enumerators: UPPER_SNAKE_CASE with the enum's prefix (ALGO_TYPE_..., PLATFORM_...)
+ *   - enumerators: UPPER_SNAKE_CASE with the enum's prefix (PLATFORM_..., CURRENT_FLAG_...)
  *   - constants:   UPPER_SNAKE_CASE, unit as suffix (_S, _MAH, ...)
  *
  * Comments marked "BUG-n" point to behaviour that was preserved 1:1 during the
@@ -76,69 +76,13 @@ inline const char *currentFlagName(currentFlag_e flag)
 }
 
 /*******************************************************************************
- * Algorithm type
+ * Algorithm
+ *
+ * The simulator does not know which algorithms exist: they come from the
+ * prebuilt Algo library and from UserAlgos/ through AlgoRegistry, and are
+ * referred to by their index in AlgoRegistry (algoId).
  ******************************************************************************/
-typedef enum algoType_e {
-    ALGO_TYPE_CC = 0,
-    ALGO_TYPE_K0,
-    ALGO_TYPE_K2,
-    ALGO_TYPE_ADAPTIVE_CC,
-    ALGO_TYPE_ADAPTIVE_CC_K0,
-    ALGO_TYPE_ADAPTIVE_CC_K2,
-    ALGO_TYPE_ADAPTIVE,         // the adaptive method as selected in the GUI;
-                                // each execution is one of the ADAPTIVE_CC* above
-} algoType_e;
-Q_DECLARE_METATYPE(algoType_e)
-
-inline bool isAdaptiveAlgo(algoType_e algo)
-{
-    return algo == ALGO_TYPE_ADAPTIVE    || algo == ALGO_TYPE_ADAPTIVE_CC
-        || algo == ALGO_TYPE_ADAPTIVE_CC_K0 || algo == ALGO_TYPE_ADAPTIVE_CC_K2;
-}
-
-/* Base estimator of an algo type. Used only for the non-adaptive paths;
- * adaptive types are handled explicitly (Algo::processingUser, TimeTable, names). */
-inline algoType_e algoEstimatorOf(algoType_e algo)
-{
-    switch (algo) {
-    case ALGO_TYPE_ADAPTIVE_CC:    return ALGO_TYPE_CC;
-    case ALGO_TYPE_ADAPTIVE_CC_K0: return ALGO_TYPE_K0;
-    case ALGO_TYPE_ADAPTIVE_CC_K2: return ALGO_TYPE_K2;
-    default:                       return algo;
-    }
-}
-
-/* Value of column "Exe" in the flags CSV -> algo type (unknown -> CC). */
-inline algoType_e algoTypeFromFileIndex(int index)
-{
-    switch (index) {
-    case 1:  return ALGO_TYPE_CC;
-    case 2:  return ALGO_TYPE_K0;
-    case 3:  return ALGO_TYPE_K2;
-    case 4:  return ALGO_TYPE_ADAPTIVE_CC;
-    case 5:  return ALGO_TYPE_ADAPTIVE_CC_K0;
-    case 6:  return ALGO_TYPE_ADAPTIVE_CC_K2;
-    default: return ALGO_TYPE_CC;
-    }
-}
-
-/* Name written to the output CSV (WhichAlgo column). */
-inline const char *algoTypeName(algoType_e algo)
-{
-    switch (algo) {
-    case ALGO_TYPE_ADAPTIVE:       return "ADAPTIVE";
-    case ALGO_TYPE_ADAPTIVE_CC:    return "A_CC";
-    case ALGO_TYPE_ADAPTIVE_CC_K0: return "A_CC_K0";
-    case ALGO_TYPE_ADAPTIVE_CC_K2: return "A_CC_K2";
-    default: break;
-    }
-    switch (algoEstimatorOf(algo)) {
-    case ALGO_TYPE_CC: return "CC";
-    case ALGO_TYPE_K0: return "K0";
-    case ALGO_TYPE_K2: return "K2";
-    default:           return "UNKNOWN";
-    }
-}
+typedef int algoId_t;
 
 typedef enum algoPeriodMode_e {
     ALGO_PERIOD_FROM_FILE = 0,  // Execution moments come from the flags CSV
@@ -211,7 +155,8 @@ typedef struct noiseSample_t {
 
 typedef struct algoDynamicsEntry_t {
     currentFlag_e flag;
-    int           algoIndex;   // column "Exe", see algoTypeFromFileIndex()
+    int           algoIndex;   // column "Exe" (kept in the file format; the execution
+                               // time now comes from the algorithm itself)
 } algoDynamicsEntry_t;
 
 /*******************************************************************************
@@ -250,8 +195,9 @@ typedef struct simulationStepValues_t {
     double            socBattery = 0.0;   // [%]
     double            socSystem  = 0.0;   // [%]
     double            algoSoc    = 0.0;   // [0..1] output of the user algorithm
-    // Adaptive only: ADAPTIVE_CC / _CC_K0 / _CC_K2 if it ran in this step, else ADAPTIVE
-    algoType_e        adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE;
+    // Execution level reported by the algorithm if it ran in this step, else -1
+    // (0 = light; higher = heavier, e.g. markers in the plots)
+    int               algoLevel  = -1;
     electricCharges_t charge;
 } simulationStepValues_t;
 

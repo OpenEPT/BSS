@@ -29,7 +29,7 @@ class SimulatorContainer : public QObject
     Q_OBJECT
 
 public:
-    explicit SimulatorContainer(algoType_e     timeTableInitialAlgo,
+    explicit SimulatorContainer(algoId_t       algoId,
                                 platformType_e platform,
                                 QObject       *parent = nullptr);
 
@@ -50,7 +50,7 @@ public:
     void setOutputPath  (const QString &path) { outputFilePath  = path; }
     void setOfflineMode (bool offline)        { offlineMode     = offline; }
     void setPlatform    (platformType_e platform) { platformCurrent->setPlatform(platform); }
-    void setSelectedAlgo(algoType_e algo)         { selectedAlgo = algo; }
+    void setSelectedAlgo(algoId_t id)             { selectedAlgo = id; }
 
     // ── Getters ──────────────────────────────────────────────────────────────
     float                         getTimeS()           const { return timeS; }
@@ -69,7 +69,7 @@ signals:
 private:
     bool openOutputFile();
     void writeOutputRow(currentFlag_e flag, float iBat, double vBat, float iPlatform,
-                        float socSystemPct, float socBatteryPct, algoType_e algo,
+                        float socSystemPct, float socBatteryPct,
                         double chargeBattery, double chargeSystem, double chargeAlgo);
 
     // ── Modules ──────────────────────────────────────────────────────────────
@@ -96,7 +96,7 @@ private:
     std::unique_ptr<QTextStream> outputStream;   // null if the output file could not be opened
 
     // ── State ────────────────────────────────────────────────────────────────
-    algoType_e             selectedAlgo = ALGO_TYPE_CC;
+    algoId_t               selectedAlgo = 0;
     bool                   offlineMode  = false;
     int                    sampleIndex  = 0;
     float                  timeS        = 0.0f;

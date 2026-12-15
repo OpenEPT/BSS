@@ -1,65 +1,32 @@
 #include "Algo.h"
-#include "Parameters/core/k0/k0_config.h"
-#include "Parameters/core/k2/k2_config.h"
-#include "Parameters/core/adaptive/adaptive_config.h"
 
-// KALMAN0_Init / KALMAN_Init no longer load P, Q and R (they come from the
-// method config now), so K0/K2 are initialised here, the same way
-// OPENEPT_BSAlgo_Init() does it in Core/bsalgo.c.
-//
-// SIM_KALMAN_LEGACY_NOISE = true keeps the process noise the simulator used
-// before the Algo feature/cmake reorganisation (old parameters_data.c values),
-// so K0/K2 results stay identical to the previous version.
-// false uses K0_CONFIG_1 / K2_CONFIG_1 from the Algo library as they are.
-static constexpr bool SIM_KALMAN_LEGACY_NOISE = true;
-static constexpr float_point_t LEGACY_K0_Q_SOC = 1.6420261917496052e-13;
-static constexpr float_point_t LEGACY_K2_Q_SOC = 4.105065479374013e-12;
-static constexpr float_point_t LEGACY_K2_Q_VF  = 0.0001;
-static constexpr float_point_t LEGACY_K2_Q_VS  = 0.00001;
-static void initK0(kalman0_t *k, float soc)
-{
-    const k0_config_t *cfg = K0_CONFIG_Default();
-    KALMAN0_Init(k);
-    k->x  = soc;
-    k->P  = cfg->p0;
-    k->Qk = PARAMETERS_SocDeviationAndVariance(cfg->target_soc_var);
-    k->Rk = cfg->r_meas;
-    if (SIM_KALMAN_LEGACY_NOISE)
-        k->Qk = LEGACY_K0_Q_SOC;
-}
-
-static void initK2(kalman_t *k, float soc)
-{
-    const k2_config_t *cfg = K2_CONFIG_Default();
-    KALMAN_Init(k);
-    k->x.data[0][0]  = soc;
-    k->x.data[1][0]  = 0.0f;
-    k->x.data[2][0]  = 0.0f;
-    k->Qk.data[0][0] = PARAMETERS_SocDeviationAndVariance(cfg->target_soc_var);
-    k->Qk.data[1][1] = cfg->q_vf;
-    k->Qk.data[2][2] = cfg->q_vs;
-    k->Rk.data[0][0] = cfg->r_meas;
-    k->P.data[0][0]  = cfg->p0[0];
-    k->P.data[1][1]  = cfg->p0[1];
-    k->P.data[2][2]  = cfg->p0[2];
-    if (SIM_KALMAN_LEGACY_NOISE) {
-        k->Qk.data[0][0] = LEGACY_K2_Q_SOC;
-        k->Qk.data[1][1] = LEGACY_K2_Q_VF;
-        k->Qk.data[2][2] = LEGACY_K2_Q_VS;
-    }
-}
-
-Algo::Algo(algoType_e initialTimingAlgo, const algoConfig_t &config, QObject *parent)
+Algo::Algo(const algoConfig_t &config, QObject *parent)
     : QObject(parent)
     , config(config)
-    , initialTimingAlgo(initialTimingAlgo)
-    , timingAlgo(initialTimingAlgo)
 {
-    // Placeholder start (1.0); every run calls reset(Initial SoC from the Config dialog)
-    initK0(&k0, 1.0f);
-    initK2(&k2, 1.0f);
-    COULOMB_COUNTER_Init(&cc, 1.0f);
-    KALMAN_ADAPTIVE_Init(&adaptive, ADAPTIVE_CONFIG_Default(), 1.0f);
+}
+
+Algo::~Algo()
+{
+    if (estimator && estimatorState)
+        estimator->destroy(estimatorState);
+}
+
+// Creates the state of the selected algorithm; reset() sets its initial SoC
+void Algo::setEstimatorAlgo(algoId_t id)
+{
+    if (estimator && estimatorState)
+        estimator->destroy(estimatorState);
+
+    estimator      = AlgoRegistry::get(id);
+    estimatorState = nullptr;
+    lastLevelName  = AlgoRegistry::name(id);
+    if (!estimator) return;
+
+    // Parameters from the shared parameter base
+    openept_algo_params_t params{};
+    params.capacity_mAh = BATTERY_CAPACITY_MAH;
+    estimatorState = estimator->create(&params, socOutput);
 }
 
 void Algo::setDynamics(const QVector<algoDynamicsEntry_t> &dynamics)
@@ -68,8 +35,8 @@ void Algo::setDynamics(const QVector<algoDynamicsEntry_t> &dynamics)
     dynamicsIndex  = 0;
 }
 
-// Puts Algo back to the state of a fresh object; every estimator (CC, K0, K2,
-// Adaptive) restarts from initialSoc. Stop -> Play reuses the same SimulatorContainer
+// Puts Algo back to the state of a fresh object; the estimator restarts from
+// initialSoc. Stop -> Play reuses the same SimulatorContainer
 // and Algo, so everything that a run changes must be reset here (was BUG-11).
 void Algo::reset(float initialSoc)
 {
@@ -85,7 +52,6 @@ void Algo::reset(float initialSoc)
     measNoise           = {0.0f, 0.0f};
 
     // Scheduling: flags, latch, period, platform charge
-    timingAlgo                  = initialTimingAlgo;
     currentFlag                 = CURRENT_FLAG_N;
     previousFlag                = CURRENT_FLAG_N;
     currentInfo                 = algoCurrentInfo_t{};
@@ -98,16 +64,12 @@ void Algo::reset(float initialSoc)
     algoDurationS               = 0.0f;
     algoChargeMah               = 0.0;
 
-    // CC
-    COULOMB_COUNTER_Init(&cc, initialSoc);
-
-    // K0 / K2: P, Q, R from K0_CONFIG_1 / K2_CONFIG_1, SoC state = initial SoC
-    initK0(&k0, initialSoc);
-    initK2(&k2, initialSoc);
-
-    // Adaptive (its own LP, K0 and K2), tuning from ADAPTIVE_CONFIG_1
-    KALMAN_ADAPTIVE_Init(&adaptive, ADAPTIVE_CONFIG_Default(), initialSoc);
-    adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE;
+    // Estimator (whatever it is) restarts from the initial SoC
+    if (estimator && estimatorState)
+        estimator->reset(estimatorState, initialSoc);
+    stepLevel      = -1;
+    lastExecTimeUs = 0;
+    lastLevelName  = estimator ? QString::fromUtf8(estimator->name) : QString();
 }
 
 /*******************************************************************************
@@ -124,18 +86,12 @@ void Algo::processing(double vBat, double iBat)
 {
     const bool runUser = (currentFlag == CURRENT_FLAG_P);
 
-    if (isAdaptiveAlgo(estimatorAlgo)) {
-        // The adaptive method decides inside itself whether K0/K2 runs, so the
-        // duration (timingAlgo) is known only after the user part.
-        adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE;
-        if (runUser)
-            processingUser(vBat, iBat);
-        processingSystem();
-    } else {
-        processingSystem();
-        if (runUser)
-            processingUser(vBat, iBat);
-    }
+    // The algorithm reports its own execution time, so the duration is known
+    // only after the user part.
+    stepLevel = -1;
+    if (runUser)
+        processingUser(vBat, iBat);
+    processingSystem();
 
     postProcessing();
 }
@@ -172,9 +128,6 @@ void Algo::updateFlags()
     previousFlag = currentFlag;
     currentFlag  = dynamics[dynamicsIndex].flag;
 
-    int algoIndex = dynamics[dynamicsIndex].algoIndex;
-    if (currentFlag == CURRENT_FLAG_P && algoIndex > 0)
-        timingAlgo = algoTypeFromFileIndex(algoIndex);
 }
 
 algoCurrentInfo_t Algo::publishCurrentInfo(currentFlag_e flag)
@@ -228,7 +181,7 @@ void Algo::processingSystem()
     voltageReady        = false;
 
     if (requestDurationOnProcessing)
-        emit algoExecutionStarted(timingAlgo);   // -> TimeTable -> onAlgoDurationReady()
+        emit algoExecutionStarted(lastLevelName, lastExecTimeUs);   // -> TimeTable -> onAlgoDurationReady()
 }
 
 void Algo::postProcessingSystem()
@@ -269,48 +222,29 @@ void Algo::postProcessingSystem()
  ******************************************************************************/
 void Algo::processingUser(double vBat, float iBat)
 {
-    int   perf        = 0;
-    float Ts          = algoPeriod * SAMPLE_PERIOD_S_F;
-    float capacityMah = BATTERY_CAPACITY_MAH;
-
-    if (isAdaptiveAlgo(estimatorAlgo)) {
-        // One CC execution; Kalman K0/K2 runs only when CC asks for it.
-        adaptive_step_result_t r = KALMAN_ADAPTIVE_Step(&adaptive, iBat, vBat);
-        switch (r.regime) {
-        case ADAPTIVE_REGIME_LP_K0: adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE_CC_K0; break;
-        case ADAPTIVE_REGIME_LP_K2: adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE_CC_K2; break;
-        default:                    adaptiveStepAlgo = ALGO_TYPE_ADAPTIVE_CC;    break;
-        }
-        timingAlgo = adaptiveStepAlgo;   // duration = what actually ran
-        socOutput  = r.soc;
-        return;
-    }
-
-    // K0/K2: average measured current since the previous run (see KALMAN_USE_AVERAGE_CURRENT)
-    float iKalman = iBat;
+    // Average measured current since the previous run (see KALMAN_USE_AVERAGE_CURRENT)
+    float iAvg = iBat;
     if (KALMAN_USE_AVERAGE_CURRENT && iMeasCount > 0)
-        iKalman = static_cast<float>(iMeasSum / iMeasCount);
+        iAvg = static_cast<float>(iMeasSum / iMeasCount);
     iMeasSum   = 0.0;
     iMeasCount = 0;
 
-    switch (algoEstimatorOf(estimatorAlgo)) {
-    case ALGO_TYPE_K0:
-        KALMAN0_Predict(&k0, iKalman, Ts, capacityMah, &perf);
-        socOutput = KALMAN0_Update(&k0, iBat, vBat);
-        break;
+    if (!estimator || !estimatorState) return;
 
-    case ALGO_TYPE_K2:
-        KALMAN_Predict(&k2, iKalman, Ts, capacityMah, &perf);
-        socOutput = KALMAN_Update(&k2, iBat, vBat);
-        break;
+    openept_algo_input_t in{};
+    in.current_A     = iBat;
+    in.current_avg_A = iAvg;
+    in.voltage_V     = vBat;
+    in.dt_s          = algoPeriod * SAMPLE_PERIOD_S_F;   // [s] since the previous execution
 
-    case ALGO_TYPE_CC:
-        socOutput = COULOMB_COUNTER_Step(&cc, iBat, Ts, capacityMah);
-        break;
+    openept_algo_output_t out{};
+    estimator->step(estimatorState, &in, &out);
 
-    default:
-        break;
-    }
+    socOutput      = out.soc;
+    stepLevel      = out.level;
+    lastExecTimeUs = static_cast<int>(out.exec_time_us);
+    const char *levelName = estimator->level_name ? estimator->level_name(out.level) : nullptr;
+    lastLevelName  = levelName ? QString::fromUtf8(levelName) : QString::fromUtf8(estimator->name);
 }
 
 /*******************************************************************************

@@ -17,8 +17,9 @@ win32 {
     LIBS     += -lws2_32
 }
 
-# Algo (SoC estimation) is linked as a prebuilt static library; only its public
-# headers are in the repo (libs/include/algo). Updated by OpenEPT/Algo CI, see libs/README_algo.md.
+# Algo (SoC estimation) is linked as a prebuilt static library; its only public
+# header is libs/include/algo/openept_algo.h (opaque registry of algorithms).
+# Updated by the OpenEPT/Algo CI, see libs/README_algo.md.
 INCLUDEPATH += $$PWD/../libs/include/algo
 DEPENDPATH  += $$PWD/../libs/include/algo
 unix:!macx {
@@ -37,6 +38,9 @@ SOURCES += \
     Links/statuslink.cpp \
     Links/streamlink.cpp \
     Processing/Simulator/Algo.cpp \
+    Processing/Simulator/AlgoRegistry.cpp \
+    Processing/Simulator/UserAlgos/user_algos.c \
+    Processing/Simulator/UserAlgos/example_cc.c \
     Processing/Simulator/BatteryCurrentGenerator.cpp \
     Processing/Simulator/BatteryModel.cpp \
     Processing/Simulator/NoiseGenerator.cpp \
@@ -77,6 +81,8 @@ HEADERS += \
     Links/statuslink.h \
     Links/streamlink.h \
     Processing/Simulator/Algo.h \
+    Processing/Simulator/AlgoRegistry.h \
+    Processing/Simulator/UserAlgos/user_algos.h \
     Processing/Simulator/BatteryCurrentGenerator.h \
     Processing/Simulator/BatteryModel.h \
     Processing/Simulator/NoiseGenerator.h \
