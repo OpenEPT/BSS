@@ -258,16 +258,16 @@ The frontend provides an intuitive graphical interface for simulation configurat
 
 ```
 simulator.pri            the simulator as a qmake module: the one list of its files
-standalone/BSS.pro       the simulator as its own program (main.cpp + QCustomPlot)
+app/BSS.pro       the simulator as its own program (main.cpp + QCustomPlot)
 Source/Processing/Simulator   backend: modules, MeasuredAlgoRunner, MeasurementFile
 Source/Windows/Simulator      frontend: SimulatorWindow, SimPlot, LogConsole, DockTitleBar
 Source/images/Simulator       icons (Source/simulator.qrc)
 libs/                    prebuilt Algo library (openept_algo.h + libalgo.a)
 ```
 
-## Standalone
+## As its own program (app/)
 
-Open `standalone/BSS.pro` in Qt Creator (or `qmake standalone/BSS.pro && make`) and run `BSS`. The simulator window opens directly. All data sources except "Device (live)" are available.
+Open `app/BSS.pro` in Qt Creator (or `qmake app/BSS.pro && make`) and run `BSS`. The simulator window opens directly. All data sources except "Device (live)" are available.
 
 ## Inside the OpenEPT GUI
 

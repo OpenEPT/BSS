@@ -2,13 +2,13 @@
 # Battery Software Simulator (BSS) - the simulator as a qmake module
 #
 # The one list of the simulator's files. Used by
-#   - standalone/BSS.pro           the simulator as its own program
+#   - app/BSS.pro           the simulator as its own program
 #   - the OpenEPT GUI              BSS is the git submodule Source/Simulator,
 #                                  OpenEPT.pro does include(Simulator/simulator.pri)
 #
 # The includer provides QCustomPlot ("Chart/qcustomplot.h" on its include
 # path and qcustomplot.cpp in its SOURCES): the GUI has its own, the
-# standalone build uses standalone/Chart.
+# BSS program (app/BSS.pro) uses app/Chart.
 #
 # A new simulator file is added here only; the GUI picks it up when its
 # submodule is moved.
