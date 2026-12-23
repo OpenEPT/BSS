@@ -2,19 +2,24 @@
 # Battery Software Simulator (BSS) - the simulator as a qmake module
 #
 # The one list of the simulator's files. Used by
-#   - app/BSS.pro           the simulator as its own program
-#   - the OpenEPT GUI              BSS is the git submodule Source/Simulator,
-#                                  OpenEPT.pro does include(Simulator/simulator.pri)
+#   - the OpenEPT GUI    BSS is the git submodule Source/Simulator,
+#                        OpenEPT.pro does include(Simulator/simulator.pri)
+#   - app/BSS.pro        the simulator as its own program
 #
-# The includer provides QCustomPlot ("Chart/qcustomplot.h" on its include
-# path and qcustomplot.cpp in its SOURCES): the GUI has its own, the
-# BSS program (app/BSS.pro) uses app/Chart.
+# Display components come from the OpenEPT GUI, so a change there shows up
+# in the simulator too. The includer provides them, with the GUI's Source
+# folder on the include path:
+#   - Windows/Plot/plot.h/.cpp   the GUI Plot (SimPlot derives from it)
+#   - Chart/qcustomplot.h/.cpp   QCustomPlot
+#   - resource.qrc               the GUI icons (images/NewSet/... used by Plot)
+# The GUI build has all of that already; app/BSS.pro takes it from a GUI
+# checkout (see there).
 #
 # A new simulator file is added here only; the GUI picks it up when its
 # submodule is moved.
 # ─────────────────────────────────────────────────────────────────────────────
 
-QT += widgets printsupport concurrent opengl
+QT += widgets printsupport concurrent opengl svg
 CONFIG += c++17
 
 DEFINES     += OPENEPT_SIMULATOR

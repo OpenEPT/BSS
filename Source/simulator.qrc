@@ -3,12 +3,5 @@
         <file>images/Simulator/configure.svg</file>
         <file>images/Simulator/display_settings.svg</file>
         <file>images/Simulator/log.svg</file>
-        <file>images/Simulator/plot/expand.png</file>
-        <file>images/Simulator/plot/moveGraph.png</file>
-        <file>images/Simulator/plot/save.png</file>
-        <file>images/Simulator/plot/tracking_graph.png</file>
-        <file>images/Simulator/plot/zoom_area.png</file>
-        <file>images/Simulator/plot/zoom_in.png</file>
-        <file>images/Simulator/plot/zoom_out.png</file>
     </qresource>
 </RCC>

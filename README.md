@@ -258,24 +258,41 @@ The frontend provides an intuitive graphical interface for simulation configurat
 
 ```
 simulator.pri            the simulator as a qmake module: the one list of its files
-app/BSS.pro       the simulator as its own program (main.cpp + QCustomPlot)
+app/BSS.pro              the simulator as its own program (main.cpp)
 Source/Processing/Simulator   backend: modules, MeasuredAlgoRunner, MeasurementFile
-Source/Windows/Simulator      frontend: SimulatorWindow, SimPlot, LogConsole, DockTitleBar
+Source/Windows/Simulator      frontend: SimulatorWindow, SimPlot (GUI Plot + simulator extras), LogConsole, DockTitleBar
 Source/images/Simulator       icons (Source/simulator.qrc)
 libs/                    prebuilt Algo library (openept_algo.h + libalgo.a)
 ```
 
 ## As its own program (app/)
 
-Open `app/BSS.pro` in Qt Creator (or `qmake app/BSS.pro && make`) and run `BSS`. The simulator window opens directly. All data sources except "Device (live)" are available.
+The plots, QCustomPlot and the plot icons are the OpenEPT GUI's (see "Display components" below), so the program needs a checkout of [OpenEPT/GUI](https://github.com/OpenEPT/GUI). `app/BSS.pro` finds it, first one wins:
+
+1. `qmake OPENEPT_GUI=/path/to/GUI` (in Qt Creator: Projects > Build > qmake > Additional arguments)
+2. the environment variable `OPENEPT_GUI`
+3. BSS checked out as the GUI submodule (`GUI/Source/Simulator`)
+4. a GUI checkout next to BSS, named `GUI` or `OpenEPT-GUI`
+
+```
+git clone https://github.com/OpenEPT/GUI
+git clone https://github.com/OpenEPT/BSS
+cd BSS && qmake app/BSS.pro && make && ./BSS
+```
+
+The simulator window opens directly. All data sources except "Device (live)" are available.
 
 ## Inside the OpenEPT GUI
 
 The OpenEPT GUI includes this repository as the git submodule `Source/Simulator` and builds it with `include(Simulator/simulator.pri)`; it opens from the GUI's Simulator menu, where the live device source is also available.
 
+## Display components
+
+The simulator draws with the OpenEPT GUI's display components, not copies of them: the GUI `Plot` (`Source/Windows/Plot/plot.h` in the GUI), QCustomPlot (`Source/Chart`) and the plot icons (`images/NewSet` in the GUI's `resource.qrc`). `SimPlot` derives from `Plot` and only adds what the simulator needs on top (several named line graphs, live append with one replot per refresh, level of detail for long runs). A change to the GUI's plot, its style or its tools shows up in the simulator with the next build.
+
 ## Adding to the simulator
 
-New modules go to `Source/Processing/Simulator`, new windows and dialogs to `Source/Windows/Simulator`, and every new file is listed once in `simulator.pri`. Simulator code must not use OpenEPT GUI classes (Device, the GUI's Plot, ...), so that it builds on its own; what the GUI provides comes in through functions such as `SimulatorWnd::setLiveSourceProvider()`.
+New modules go to `Source/Processing/Simulator`, new windows and dialogs to `Source/Windows/Simulator`, and every new file is listed once in `simulator.pri`. Apart from the display components above, simulator code does not use OpenEPT GUI classes (Device, DataProcessing, ...); what the GUI provides at run time comes in through functions such as `SimulatorWnd::setLiveSourceProvider()`.
 
 # Main GUI
 
