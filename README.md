@@ -49,11 +49,7 @@ https://github.com/OpenEPT/BSS
 
 To describe the interaction between software execution and hardware power dynamics, the backend is implemented as a modular sample-by-sample simulation environment.
 
-The overall architecture, signal interconnections, and functional modules are shown in Figure 1.
-
-![Simulation framework architecture](docs/SimulatorFramework.png)
-
-**Figure 1.** Overall architecture of the simulation framework.
+The overall architecture consists of the signal interconnections and functional modules described below.
 
 ---
 
@@ -243,7 +239,6 @@ Postprocessing
 
 The framework handles scheduling, synchronization, battery interaction, energy-consumption accounting, data logging, and visualization automatically. Therefore, developers only need to implement the algorithm-specific estimation logic while all system-level execution management remains unchanged.
 
-
 ---
 
 # Frontend Description
@@ -267,7 +262,6 @@ core/                    backend, no windows: SimulatorContainer (runs a simulat
   measured/              MeasurementFile, MeasuredAlgoRunner (algorithms on measured data, file or live)
 ui/                      frontend: SimulatorWindow, SimPlot (GUI Plot + simulator extras), LogConsole, DockTitleBar
 resources/               simulator icons (resources/simulator.qrc, served as :/simulator/...)
-docs/                    images for this README
 libs/                    prebuilt Algo library (openept_algo.h + libalgo.a)
 ```
 
@@ -302,11 +296,7 @@ New modules go to the matching folder in `core/` (a new algorithm to `core/algo/
 
 # Main GUI
 
-The main simulation interface is shown in Figure 4.
-
-![The main GUI](docs/GUI.png)
-
-**Figure 4.** Main simulation GUI.
+The main simulation interface:
 
 The GUI consists of:
 
@@ -331,23 +321,7 @@ The status bar continuously displays simulation progress and active configuratio
 
 # Simulation Configuration
 
-Before running a simulation, open the Configuration Window using the button shown in Figure 5.
-
-<p align="center">
-  <img src="docs/ConfigWindowButton.png" width="700"/>
-</p>
-
-<p align="center">
-<b>Figure 5a.</b> Configuration window button.
-</p>
-
-<p align="center">
-  <img src="docs/ConfigWindow.png" width="700"/>
-</p>
-
-<p align="center">
-<b>Figure 5b.</b> Configuration window interface.
-</p>
+Before running a simulation, open the Configuration Window (gear button in the toolbar).
 
 ---
 
@@ -402,7 +376,6 @@ The live source is available when the simulator runs inside the OpenEPT GUI (BSS
 
 After configuration, press **OK**.
 
-
 ---
 
 # Running the Simulation
@@ -415,23 +388,7 @@ The simulation progress can be monitored through the status bar.
 
 # Simulation Display Settings
 
-To configure which algorithm results are displayed, open the Simulation Display Settings window using the button shown in Figure 6.
-
-<p align="center">
-  <img src="docs/SimulationDisplaySettingsButton.png" width="700"/>
-</p>
-
-<p align="center">
-<b>Figure 6a.</b> Simulation display settings button.
-</p>
-
-<p align="center">
-  <img src="docs/SimulationDisplaySettings.png" width="700"/>
-</p>
-
-<p align="center">
-<b>Figure 6b.</b> Simulation display settings interface.
-</p>
+To configure which algorithm results are displayed, open the Simulation Display Settings window (display button in the toolbar).
 
 ---
 
@@ -448,22 +405,6 @@ This enables flexible comparison of multiple SoC estimation methods within the s
 # Simulation Log and Post-Processing
 
 Detailed numerical analysis is available through the Simulation Log Window.
-
-<p align="center">
-  <img src="docs/SimulatorLogButton.png" width="700"/>
-</p>
-
-<p align="center">
-<b>Figure 8a.</b> Simulation log button.
-</p>
-
-<p align="center">
-  <img src="docs/SimulatorLog.png" width="700"/>
-</p>
-
-<p align="center">
-<b>Figure 8b.</b> Simulation log interface.
-</p>
 
 ---
 
