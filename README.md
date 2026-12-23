@@ -243,6 +243,8 @@ The framework handles scheduling, synchronization, battery interaction, energy-c
 
 # Frontend Description
 
+**Step-by-step guide with screenshots: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)** (main window, Config, simulated / measured file / live device, adding your own algorithm).
+
 The frontend provides an intuitive graphical interface for simulation configuration, execution, visualization, and post-processing.
 
 ---
@@ -252,6 +254,7 @@ The frontend provides an intuitive graphical interface for simulation configurat
 ## Repository layout
 
 ```
+docs/                    user guide (USER_GUIDE.md) and its screenshots
 simulator.pri            the simulator as a qmake module: the one list of its files
 app/BSS.pro              the simulator as its own program (main.cpp)
 core/                    backend, no windows: SimulatorContainer (runs a simulation), SimulatorTypes
