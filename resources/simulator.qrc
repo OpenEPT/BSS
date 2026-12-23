@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/simulator">
+        <file alias="configure.svg">icons/configure.svg</file>
+        <file alias="display_settings.svg">icons/display_settings.svg</file>
+        <file alias="log.svg">icons/log.svg</file>
+    </qresource>
+</RCC>

@@ -1,5 +1,5 @@
 #include <QApplication>
-#include "Windows/Simulator/SimulatorWindow.h"
+#include "ui/SimulatorWindow.h"
 
 int main(int argc, char *argv[])
 {

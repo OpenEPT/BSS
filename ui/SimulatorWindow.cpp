@@ -340,7 +340,7 @@ void SimulatorWnd::createToolBar()
 
     auto createToolButton = [this](const QString &iconFile, const QString &tip) {
         QToolButton *btn = new QToolButton(this);
-        btn->setIcon(QIcon(":/images/Simulator/" + iconFile));
+        btn->setIcon(QIcon(":/simulator/" + iconFile));
         btn->setIconSize(QSize(20, 20));
         btn->setToolTip(tip);
         btn->setAutoRaise(true);

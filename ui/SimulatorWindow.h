@@ -11,9 +11,9 @@
 #include <QElapsedTimer>
 
 #include "SimPlot.h"
-#include "Processing/Simulator/SimulatorContainer.h"
-#include "Processing/Simulator/MeasuredAlgoRunner.h"
-#include "Processing/Simulator/MeasurementFile.h"
+#include "core/SimulatorContainer.h"
+#include "core/MeasuredAlgoRunner.h"
+#include "core/MeasurementFile.h"
 #include <QPair>
 #include <QPointer>
 #include <functional>

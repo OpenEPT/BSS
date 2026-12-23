@@ -51,7 +51,7 @@ To describe the interaction between software execution and hardware power dynami
 
 The overall architecture, signal interconnections, and functional modules are shown in Figure 1.
 
-![Simulation framework architecture](images/SimulatorFramework.png)
+![Simulation framework architecture](docs/SimulatorFramework.png)
 
 **Figure 1.** Overall architecture of the simulation framework.
 
@@ -259,9 +259,10 @@ The frontend provides an intuitive graphical interface for simulation configurat
 ```
 simulator.pri            the simulator as a qmake module: the one list of its files
 app/BSS.pro              the simulator as its own program (main.cpp)
-Source/Processing/Simulator   backend: modules, MeasuredAlgoRunner, MeasurementFile
-Source/Windows/Simulator      frontend: SimulatorWindow, SimPlot (GUI Plot + simulator extras), LogConsole, DockTitleBar
-Source/images/Simulator       icons (Source/simulator.qrc)
+core/                    backend: models, algorithms, MeasuredAlgoRunner, MeasurementFile
+ui/                      frontend: SimulatorWindow, SimPlot (GUI Plot + simulator extras), LogConsole, DockTitleBar
+resources/               simulator icons (resources/simulator.qrc, served as :/simulator/...)
+docs/                    images for this README
 libs/                    prebuilt Algo library (openept_algo.h + libalgo.a)
 ```
 
@@ -292,13 +293,13 @@ The simulator draws with the OpenEPT GUI's display components, not copies of the
 
 ## Adding to the simulator
 
-New modules go to `Source/Processing/Simulator`, new windows and dialogs to `Source/Windows/Simulator`, and every new file is listed once in `simulator.pri`. Apart from the display components above, simulator code does not use OpenEPT GUI classes (Device, DataProcessing, ...); what the GUI provides at run time comes in through functions such as `SimulatorWnd::setLiveSourceProvider()`.
+New modules go to `core/`, new windows and dialogs to `ui/`, and every new file is listed once in `simulator.pri`. Apart from the display components above, simulator code does not use OpenEPT GUI classes (Device, DataProcessing, ...); what the GUI provides at run time comes in through functions such as `SimulatorWnd::setLiveSourceProvider()`.
 
 # Main GUI
 
 The main simulation interface is shown in Figure 4.
 
-![The main GUI](images/GUI.png)
+![The main GUI](docs/GUI.png)
 
 **Figure 4.** Main simulation GUI.
 
@@ -328,7 +329,7 @@ The status bar continuously displays simulation progress and active configuratio
 Before running a simulation, open the Configuration Window using the button shown in Figure 5.
 
 <p align="center">
-  <img src="images/ConfigWindowButton.png" width="700"/>
+  <img src="docs/ConfigWindowButton.png" width="700"/>
 </p>
 
 <p align="center">
@@ -336,7 +337,7 @@ Before running a simulation, open the Configuration Window using the button show
 </p>
 
 <p align="center">
-  <img src="images/ConfigWindow.png" width="700"/>
+  <img src="docs/ConfigWindow.png" width="700"/>
 </p>
 
 <p align="center">
@@ -412,7 +413,7 @@ The simulation progress can be monitored through the status bar.
 To configure which algorithm results are displayed, open the Simulation Display Settings window using the button shown in Figure 6.
 
 <p align="center">
-  <img src="images/SimulationDisplaySettingsButton.png" width="700"/>
+  <img src="docs/SimulationDisplaySettingsButton.png" width="700"/>
 </p>
 
 <p align="center">
@@ -420,7 +421,7 @@ To configure which algorithm results are displayed, open the Simulation Display 
 </p>
 
 <p align="center">
-  <img src="images/SimulationDisplaySettings.png" width="700"/>
+  <img src="docs/SimulationDisplaySettings.png" width="700"/>
 </p>
 
 <p align="center">
@@ -444,7 +445,7 @@ This enables flexible comparison of multiple SoC estimation methods within the s
 Detailed numerical analysis is available through the Simulation Log Window.
 
 <p align="center">
-  <img src="images/SimulatorLogButton.png" width="700"/>
+  <img src="docs/SimulatorLogButton.png" width="700"/>
 </p>
 
 <p align="center">
@@ -452,7 +453,7 @@ Detailed numerical analysis is available through the Simulation Log Window.
 </p>
 
 <p align="center">
-  <img src="images/SimulatorLog.png" width="700"/>
+  <img src="docs/SimulatorLog.png" width="700"/>
 </p>
 
 <p align="center">

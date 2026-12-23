@@ -23,8 +23,8 @@ QT += widgets printsupport concurrent opengl svg
 CONFIG += c++17
 
 DEFINES     += OPENEPT_SIMULATOR
-INCLUDEPATH += $$PWD/Source $$PWD/libs/include/algo
-DEPENDPATH  += $$PWD/Source $$PWD/libs/include/algo
+INCLUDEPATH += $$PWD $$PWD/libs/include/algo
+DEPENDPATH  += $$PWD $$PWD/libs/include/algo
 
 # Algo (SoC estimation): prebuilt static library, only header openept_algo.h.
 # Updated by the OpenEPT/Algo CI, see libs/README_algo.md.
@@ -37,48 +37,48 @@ win32 {
     PRE_TARGETDEPS += $$PWD/libs/win/libalgo.a
 }
 
-SIM = $$PWD/Source
+SIM = $$PWD
 
 SOURCES += \
-    $$SIM/Processing/Simulator/Algo.cpp \
-    $$SIM/Processing/Simulator/AlgoRegistry.cpp \
-    $$SIM/Processing/Simulator/UserAlgos/user_algos.c \
-    $$SIM/Processing/Simulator/UserAlgos/example_cc.c \
-    $$SIM/Processing/Simulator/BatteryCurrentGenerator.cpp \
-    $$SIM/Processing/Simulator/BatteryModel.cpp \
-    $$SIM/Processing/Simulator/NoiseGenerator.cpp \
-    $$SIM/Processing/Simulator/PlatformCurrent.cpp \
-    $$SIM/Processing/Simulator/SimulatorContainer.cpp \
-    $$SIM/Processing/Simulator/SimulatorInputProcessing.cpp \
-    $$SIM/Processing/Simulator/SocReference.cpp \
-    $$SIM/Processing/Simulator/TimeTable.cpp \
-    $$SIM/Processing/Simulator/VoltageEstimator.cpp \
-    $$SIM/Processing/Simulator/MeasurementFile.cpp \
-    $$SIM/Processing/Simulator/MeasuredAlgoRunner.cpp \
-    $$SIM/Windows/Simulator/SimulatorWindow.cpp \
-    $$SIM/Windows/Simulator/DockTitleBar.cpp \
-    $$SIM/Windows/Simulator/LogConsole.cpp \
-    $$SIM/Windows/Simulator/SimPlot.cpp
+    $$SIM/core/Algo.cpp \
+    $$SIM/core/AlgoRegistry.cpp \
+    $$SIM/core/UserAlgos/user_algos.c \
+    $$SIM/core/UserAlgos/example_cc.c \
+    $$SIM/core/BatteryCurrentGenerator.cpp \
+    $$SIM/core/BatteryModel.cpp \
+    $$SIM/core/NoiseGenerator.cpp \
+    $$SIM/core/PlatformCurrent.cpp \
+    $$SIM/core/SimulatorContainer.cpp \
+    $$SIM/core/SimulatorInputProcessing.cpp \
+    $$SIM/core/SocReference.cpp \
+    $$SIM/core/TimeTable.cpp \
+    $$SIM/core/VoltageEstimator.cpp \
+    $$SIM/core/MeasurementFile.cpp \
+    $$SIM/core/MeasuredAlgoRunner.cpp \
+    $$SIM/ui/SimulatorWindow.cpp \
+    $$SIM/ui/DockTitleBar.cpp \
+    $$SIM/ui/LogConsole.cpp \
+    $$SIM/ui/SimPlot.cpp
 
 HEADERS += \
-    $$SIM/Processing/Simulator/Algo.h \
-    $$SIM/Processing/Simulator/AlgoRegistry.h \
-    $$SIM/Processing/Simulator/UserAlgos/user_algos.h \
-    $$SIM/Processing/Simulator/BatteryCurrentGenerator.h \
-    $$SIM/Processing/Simulator/BatteryModel.h \
-    $$SIM/Processing/Simulator/NoiseGenerator.h \
-    $$SIM/Processing/Simulator/PlatformCurrent.h \
-    $$SIM/Processing/Simulator/SimulatorContainer.h \
-    $$SIM/Processing/Simulator/SimulatorInputProcessing.h \
-    $$SIM/Processing/Simulator/SimulatorTypes.h \
-    $$SIM/Processing/Simulator/SocReference.h \
-    $$SIM/Processing/Simulator/TimeTable.h \
-    $$SIM/Processing/Simulator/VoltageEstimator.h \
-    $$SIM/Processing/Simulator/MeasurementFile.h \
-    $$SIM/Processing/Simulator/MeasuredAlgoRunner.h \
-    $$SIM/Windows/Simulator/SimulatorWindow.h \
-    $$SIM/Windows/Simulator/DockTitleBar.h \
-    $$SIM/Windows/Simulator/LogConsole.h \
-    $$SIM/Windows/Simulator/SimPlot.h
+    $$SIM/core/Algo.h \
+    $$SIM/core/AlgoRegistry.h \
+    $$SIM/core/UserAlgos/user_algos.h \
+    $$SIM/core/BatteryCurrentGenerator.h \
+    $$SIM/core/BatteryModel.h \
+    $$SIM/core/NoiseGenerator.h \
+    $$SIM/core/PlatformCurrent.h \
+    $$SIM/core/SimulatorContainer.h \
+    $$SIM/core/SimulatorInputProcessing.h \
+    $$SIM/core/SimulatorTypes.h \
+    $$SIM/core/SocReference.h \
+    $$SIM/core/TimeTable.h \
+    $$SIM/core/VoltageEstimator.h \
+    $$SIM/core/MeasurementFile.h \
+    $$SIM/core/MeasuredAlgoRunner.h \
+    $$SIM/ui/SimulatorWindow.h \
+    $$SIM/ui/DockTitleBar.h \
+    $$SIM/ui/LogConsole.h \
+    $$SIM/ui/SimPlot.h
 
-RESOURCES += $$SIM/simulator.qrc
+RESOURCES += $$SIM/resources/simulator.qrc
