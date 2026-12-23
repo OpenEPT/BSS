@@ -248,7 +248,7 @@ algoTableRow_t readAlgoTableRow(const QTableWidget *table, int r)
 }
 
 /* Graph 0 exists in every plot, the next ones are added. */
-void plotAlgoSeries(Plot *plot, int graphIdx, const QColor &color, const QString &name,
+void plotAlgoSeries(SimPlot *plot, int graphIdx, const QColor &color, const QString &name,
                     const QVector<double> &y, const QVector<double> &x, int lineWidth)
 {
     if (graphIdx == 0) {
@@ -366,9 +366,9 @@ void SimulatorWnd::createToolBar()
     addToolBar(Qt::TopToolBarArea, toolBar);
 }
 
-Plot *SimulatorWnd::createPlot(const QString &title, const QString &yLabel)
+SimPlot *SimulatorWnd::createPlot(const QString &title, const QString &yLabel)
 {
-    Plot *plot = new Plot(400, 100, false, this);
+    SimPlot *plot = new SimPlot(400, 100, false, this);
     plot->setTitle(title);
     plot->setYLabel(yLabel);
     plot->setXLabel("[s]");
@@ -562,6 +562,58 @@ void SimulatorWnd::onConfigClicked()
     simulationForm->addRow("Initial SoC:", initSocSpin);
     simulationForm->addRow("End SoC:",     endSocSpin);
 
+    // ── Data source: simulated, measured file or live device ────────────────
+    QRadioButton *srcSimRadio  = new QRadioButton("Simulated (current profile + battery model)");
+    QRadioButton *srcFileRadio = new QRadioButton("Measured file (offline)");
+    QRadioButton *srcLiveRadio = new QRadioButton("Device (live)");
+    QButtonGroup *sourceBtnGroup = new QButtonGroup(dialog.get());
+    sourceBtnGroup->addButton(srcSimRadio,  DATA_SOURCE_SIMULATED);
+    sourceBtnGroup->addButton(srcFileRadio, DATA_SOURCE_FILE);
+    sourceBtnGroup->addButton(srcLiveRadio, DATA_SOURCE_LIVE);
+    srcSimRadio->setToolTip("Current from the Current file; voltage, platform current and noise are simulated");
+    srcFileRadio->setToolTip("Measured voltage and current: an OpenEPT recording (Voltage,VolTime,Current,CurTime)\n"
+                             "or a dataset (time_s,i_meas_A,v_meas_V[,soc_true]). Nothing is simulated.");
+    srcLiveRadio->setToolTip("Measured voltage and current streamed by a connected OpenEPT device");
+
+    QLineEdit   *measuredEdit = new QLineEdit(measuredFilePath);
+    measuredEdit->setPlaceholderText("OpenEPT recording or dataset .csv");
+    QPushButton *measuredBtn  = new QPushButton(style()->standardIcon(QStyle::SP_DirOpenIcon), "Browse...");
+    connect(measuredBtn, &QPushButton::clicked, dialog.get(), [=, dlg = dialog.get()]() {
+        const QString picked = QFileDialog::getOpenFileName(
+            dlg, "Select measured data", measuredEdit->text().isEmpty() ? PARAMS_DIR : QFileInfo(measuredEdit->text()).absolutePath(),
+            "CSV / text (*.csv *.txt);;All files (*)");
+        if (!picked.isEmpty()) measuredEdit->setText(picked);
+    });
+    QHBoxLayout *measuredRow = new QHBoxLayout();
+    measuredRow->addWidget(measuredEdit, 1);
+    measuredRow->addWidget(measuredBtn);
+
+    QComboBox *liveCombo = new QComboBox();
+    if (liveSourceProvider)
+        for (const auto &d : liveSourceProvider()) liveCombo->addItem(d.first);
+    const bool liveAvailable = liveCombo->count() > 0;
+    if (!liveAvailable)
+        liveCombo->addItem(liveSourceProvider ? "(no connected device)" : "(only inside the OpenEPT GUI)");
+    if (liveAvailable && liveCombo->findText(liveSourceName) >= 0)
+        liveCombo->setCurrentIndex(liveCombo->findText(liveSourceName));
+    srcLiveRadio->setEnabled(liveAvailable);
+
+    QCheckBox *invertCheck = new QCheckBox("Invert current sign (algorithms expect > 0 = discharge)");
+    invertCheck->setChecked(invertMeasuredCurrent);
+
+    QVBoxLayout *sourceLayout = new QVBoxLayout();
+    sourceLayout->setSpacing(4);
+    sourceLayout->addWidget(srcSimRadio);
+    sourceLayout->addWidget(srcFileRadio);
+    sourceLayout->addLayout(measuredRow);
+    sourceLayout->addWidget(srcLiveRadio);
+    sourceLayout->addWidget(liveCombo);
+    sourceLayout->addWidget(invertCheck);
+    simulationForm->addRow("Data source:", sourceLayout);
+
+    (dataSource == DATA_SOURCE_LIVE && liveAvailable ? srcLiveRadio
+     : dataSource == DATA_SOURCE_FILE ? srcFileRadio : srcSimRadio)->setChecked(true);
+
     QGroupBox *simulationGroup = new QGroupBox("Simulation");
     simulationGroup->setLayout(simulationForm);
 
@@ -589,13 +641,15 @@ void SimulatorWnd::onConfigClicked()
     // The default path is used only until a file is picked; after that the
     // last choice is remembered between dialogs.
     // Flags are not picked here: each algo reads FLAGS_DIR/flags_<algo>.csv.
-    struct fileRow_t { const char *label; QString *path; QString defaultPath; QLineEdit *edit; };
+    // usedByMeasured: the measured sources only need the battery files of the algorithms
+    struct fileRow_t { const char *label; QString *path; QString defaultPath; bool usedByMeasured;
+                       QLineEdit *edit; QPushButton *button; };
     fileRow_t fileRows[] = {
-        { "Current",    &currentPath,    INPUTS_DIR + "/current/realistic_seed1_97min.csv", nullptr },
-        { "OCV poly",   &ocvPolyPath,    INPUTS_DIR + "/battery/ocv_poly_10.csv",           nullptr },
-        { "OCV",        &ocvSocPath,     INPUTS_DIR + "/battery/ocv.csv",                   nullptr },
-        { "Parameters", &parametersPath, INPUTS_DIR + "/battery/parameters.csv",            nullptr },
-        { "Noise",      &noisePath,      INPUTS_DIR + "/noise/realistic_seed1_97min.csv",   nullptr },
+        { "Current",    &currentPath,    INPUTS_DIR + "/current/realistic_seed1_97min.csv", false, nullptr, nullptr },
+        { "OCV poly",   &ocvPolyPath,    INPUTS_DIR + "/battery/ocv_poly_10.csv",           true,  nullptr, nullptr },
+        { "OCV",        &ocvSocPath,     INPUTS_DIR + "/battery/ocv.csv",                   false, nullptr, nullptr },
+        { "Parameters", &parametersPath, INPUTS_DIR + "/battery/parameters.csv",            true,  nullptr, nullptr },
+        { "Noise",      &noisePath,      INPUTS_DIR + "/noise/realistic_seed1_97min.csv",   false, nullptr, nullptr },
     };
 
     QGridLayout *filesGrid = new QGridLayout();
@@ -610,6 +664,7 @@ void SimulatorWnd::onConfigClicked()
         file.edit->setCursorPosition(0);
 
         QPushButton *pickBtn = new QPushButton(style()->standardIcon(QStyle::SP_DirOpenIcon), "Browse...");
+        file.button          = pickBtn;
         QLineEdit   *edit    = file.edit;
         const QString title  = QString("Select %1 file").arg(file.label);
         connect(pickBtn, &QPushButton::clicked, dialog.get(), [=, dlg = dialog.get()]() {
@@ -628,6 +683,26 @@ void SimulatorWnd::onConfigClicked()
 
     QGroupBox *inputFilesGroup = new QGroupBox("Input Files");
     inputFilesGroup->setLayout(filesGrid);
+
+    // Measured sources: no current profile, no battery model, no End SoC;
+    // a file always runs offline, a device always live
+    auto updateSourceWidgets = [=, rows = &fileRows]() {
+        const int  src       = sourceBtnGroup->checkedId();
+        const bool simulated = src == DATA_SOURCE_SIMULATED;
+        onlineRadio->setEnabled(simulated);
+        offlineRadio->setEnabled(simulated);
+        endSocSpin->setEnabled(simulated);
+        measuredEdit->setEnabled(src == DATA_SOURCE_FILE);
+        measuredBtn->setEnabled(src == DATA_SOURCE_FILE);
+        liveCombo->setEnabled(src == DATA_SOURCE_LIVE);
+        invertCheck->setEnabled(!simulated);
+        for (fileRow_t &f : *rows) {
+            f.edit->setEnabled(simulated || f.usedByMeasured);
+            f.button->setEnabled(simulated || f.usedByMeasured);
+        }
+    };
+    connect(sourceBtnGroup, &QButtonGroup::idToggled, dialog.get(), [=](int, bool on) { if (on) updateSourceWidgets(); });
+    updateSourceWidgets();
 
     // Picking a current also picks its own noise (inputs/noise/<current name>.csv,
     // written by make_current.py / make_noise.py) when that file exists.
@@ -785,9 +860,16 @@ void SimulatorWnd::onConfigClicked()
 
     /* ── Apply ───────────────────────────────────────────────────────────── */
 
+    const dataSource_e newSource = static_cast<dataSource_e>(sourceBtnGroup->checkedId());
+    const bool         measured  = newSource != DATA_SOURCE_SIMULATED;
+    if (newSource == DATA_SOURCE_FILE && !QFileInfo::exists(measuredEdit->text().trimmed())) {
+        QMessageBox::warning(this, "No measured file", "Select the file with the measured voltage and current.");
+        return;
+    }
+
     double newInitSoC = initSocSpin->value() / 100.0;
     double newEndSoC  = endSocSpin->value()  / 100.0;
-    if (newInitSoC <= newEndSoC) {
+    if (!measured && newInitSoC <= newEndSoC) {
         QMessageBox::warning(this, "Invalid SoC Settings", "Initial SoC must be greater than End SoC.");
         return;
     }
@@ -804,8 +886,8 @@ void SimulatorWnd::onConfigClicked()
         QMessageBox::warning(this, "No Algo", "Add at least one algorithm.");
         return;
     }
-    // Every algo needs the flags made for the selected current
-    {
+    // Every algo needs the flags made for the selected current (simulated source only)
+    if (!measured) {
         const QString pickedCurrent = fileRows[0].edit->text();
         QStringList missing;
         for (const algoTableRow_t &row : rows) {
@@ -825,6 +907,11 @@ void SimulatorWnd::onConfigClicked()
     savedAlgoTableRows = rows;
 
     clearAlgoTabs();
+    stopMeasured();
+    dataSource            = newSource;
+    measuredFilePath      = measuredEdit->text().trimmed();
+    liveSourceName        = liveCombo->currentText();
+    invertMeasuredCurrent = invertCheck->isChecked();
 
     isOfflineMode = offlineRadio->isChecked();
 
@@ -840,6 +927,21 @@ void SimulatorWnd::onConfigClicked()
     currentPlatformPlot->clear();
     voltagePlot->clear();
     socPlot->clear();
+
+    if (measured) {
+        // Measured V/I: only battery voltage, battery current and SoC have data
+        currentSystemDock->setVisible(false);
+        currentPlatformDock->setVisible(false);
+        redistributeDocks();
+        if (!configureMeasured(rows)) return;
+        isOfflineMode = newSource == DATA_SOURCE_FILE;
+        speedUpBtn->setEnabled(false);
+        speedUpBtn->setText(isOfflineMode ? "Offline" : "Live");
+        playBtn->setEnabled(true);
+        setLed(ledConfigLabel, LED_GREEN);
+        statusConfigLabel->setText(isOfflineMode ? "Configured: measured file" : "Configured: live device");
+        return;
+    }
 
     // One container per table row, each with its own model objects.
     // Online: all step together on the timer. Offline: each runs in its own thread.
@@ -1107,11 +1209,11 @@ bool SimulatorWnd::isAlgoVisible(int tabIndex) const
 void SimulatorWnd::replotAlgoComparison()
 {
     // Plots that show one graph per algo
-    const QList<Plot *> comparePlots = { socPlot, voltagePlot, currentBatteryPlot, currentPlatformPlot };
+    const QList<SimPlot *> comparePlots = { socPlot, voltagePlot, currentBatteryPlot, currentPlatformPlot };
 
-    for (Plot *plot : comparePlots) plot->clearAllGraphs();
+    for (SimPlot *plot : comparePlots) plot->clearAllGraphs();
     currentSystemPlot->clearAllGraphs();
-    for (Plot *plot : comparePlots) plot->enableLegend(true);
+    for (SimPlot *plot : comparePlots) plot->enableLegend(true);
 
     // System current and system SoC are the same for every algo -> taken from the first tab
     const simulatorSamples_t &first = algoTabs[0].samples;
@@ -1146,7 +1248,7 @@ void SimulatorWnd::replotAlgoComparison()
         graphIdx++;
     }
 
-    for (Plot *plot : comparePlots) plot->replotAll();
+    for (SimPlot *plot : comparePlots) plot->replotAll();
 }
 
 void SimulatorWnd::onOutputSimulationChecked()
@@ -1161,7 +1263,7 @@ void SimulatorWnd::onOutputSimulationChecked()
 
     // Same kind of dock as the other plots (maximize, float, dock, close),
     // but it starts floating. Closing it deletes it.
-    socErrorDiffPlot = new Plot(400, 100, false, this);
+    socErrorDiffPlot = new SimPlot(400, 100, false, this);
     socErrorDiffPlot->setTitle("SoC Error Difference");
     socErrorDiffPlot->setYLabel("[%]");
     socErrorDiffPlot->setXLabel("[s]");
@@ -1232,24 +1334,32 @@ void SimulatorWnd::onLogInfoClicked()
     QVBoxLayout *layout = new QVBoxLayout(dialog.get());
     QTableWidget *copySource = nullptr;
 
-    // Only offline mode has results tables (online mode: TODO)
-    if (isOfflineMode && !algoTabs.isEmpty()) {
-        QStringList                       columns;
-        QVector<QVector<resultSection_t>> results;
+    // Offline simulation and measured data have results tables (simulated online: TODO)
+    QStringList                       columns;
+    QVector<QVector<resultSection_t>> results;
+    if (dataSource != DATA_SOURCE_SIMULATED && measuredRunner && !measT.isEmpty()) {
+        const QStringList names = measuredRunner->algoNames();
+        for (int i = 0; i < names.size(); i++) {
+            columns << names[i];
+            results << measuredResults(i);
+        }
+    } else if (dataSource == DATA_SOURCE_SIMULATED && isOfflineMode) {
         for (const algoTab_t &tab : algoTabs) {
             columns << tab.algoName + " [" + tab.platformName + "]";
             results << computeResults(tab);
         }
+    }
+    if (!columns.isEmpty()) {
 
         QTabWidget *tabWidget = new QTabWidget(dialog.get());
         tabWidget->setDocumentMode(true);
 
         // All algos side by side, so values are easy to compare
-        if (algoTabs.size() > 1) {
+        if (columns.size() > 1) {
             copySource = createResultsTable(columns, results);
             tabWidget->addTab(copySource, "Comparison");
         }
-        for (int i = 0; i < algoTabs.size(); i++) {
+        for (int i = 0; i < columns.size(); i++) {
             QTableWidget *table = createResultsTable({ columns[i] }, { results[i] });
             if (!copySource) copySource = table;
             tabWidget->addTab(table, columns[i]);
@@ -1442,6 +1552,9 @@ QTableWidget *SimulatorWnd::createResultsTable(const QStringList &columns,
  ******************************************************************************/
 void SimulatorWnd::onPlayClicked()
 {
+    if (dataSource == DATA_SOURCE_FILE) { startMeasuredFile(); return; }
+    if (dataSource == DATA_SOURCE_LIVE) { startMeasuredLive(); return; }
+
     if (isOfflineMode) {
         qDebug() << "Run Offline Simulation";
         startOfflineSimulation();
@@ -1470,6 +1583,19 @@ void SimulatorWnd::onStopClicked()
     currentSimState = SIMULATION_STOPPED;
     qDebug() << "Stop Simulation";
 
+    if (dataSource != DATA_SOURCE_SIMULATED) {
+        // Measured data: keep the plots and results, only stop the input
+        stopMeasured();
+        livePlotTimer->stop();
+        onLivePlotTimeout();
+        setToolBarEnabled(/*play*/ true, /*stop*/ false, /*pause*/ false, /*speedUp*/ false,
+                          /*config*/ true, /*logInfo*/ !measT.isEmpty(), /*simulationSettings*/ false);
+        setPlayStatus(LED_RED, "Stopped");
+        finishRunProgress(false);
+        emit sigStop();
+        return;
+    }
+
     timer->stop();
     livePlotTimer->stop();
 
@@ -1478,9 +1604,9 @@ void SimulatorWnd::onStopClicked()
     if (!isOfflineMode)
         setSpeedFactor(1);
 
-    for (Plot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
+    for (SimPlot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
         plot->clearAllGraphs();
-    for (Plot *plot : { currentPlatformPlot, socPlot, voltagePlot, currentBatteryPlot })
+    for (SimPlot *plot : { currentPlatformPlot, socPlot, voltagePlot, currentBatteryPlot })
         plot->enableLegend(false);
 
     setToolBarEnabled(/*play*/ true, /*stop*/ false, /*pause*/ false, /*speedUp*/ false,
@@ -1536,11 +1662,11 @@ void SimulatorWnd::setSpeedFactor(int factor)
  *   Other plots:     graph i = algo i */
 void SimulatorWnd::setupOnlineGraphs()
 {
-    const QList<Plot *> perAlgoPlots = { voltagePlot, currentBatteryPlot, currentPlatformPlot };
+    const QList<SimPlot *> perAlgoPlots = { voltagePlot, currentBatteryPlot, currentPlatformPlot };
 
-    for (Plot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
+    for (SimPlot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
         plot->clearAllGraphs();
-    for (Plot *plot : perAlgoPlots) plot->enableLegend(true);
+    for (SimPlot *plot : perAlgoPlots) plot->enableLegend(true);
     socPlot->enableLegend(true);
 
     socPlot->setGraphLineStyle(0, Qt::DotLine, QColor(0, 0, 0), "SoC Isys");
@@ -1556,7 +1682,7 @@ void SimulatorWnd::setupOnlineGraphs()
         socPlot->setGraphLineWidth(socGraphIdx + 1, COMPARE_LINE_WIDTH);
         socGraphIdx += 2;
 
-        for (Plot *plot : perAlgoPlots) {
+        for (SimPlot *plot : perAlgoPlots) {
             if (i == 0) {
                 plot->setGraphLineStyle(0, Qt::SolidLine, color, name);
                 plot->setGraphLineWidth(0, COMPARE_LINE_WIDTH);
@@ -1620,9 +1746,16 @@ bool SimulatorWnd::stepOnline()
 
 void SimulatorWnd::onLivePlotTimeout()
 {
-    updateRunProgress(runFraction, runSimTimeS);
+    if (dataSource == DATA_SOURCE_LIVE) {
+        statusPlaySimulationLabel->setText(QString("Live: %1 s").arg(runSimTimeS, 0, 'f', 1));
+        if (!measT.isEmpty())
+            progressBar->setFormat(QString("Live from %1   %2   %3 samples")
+                                       .arg(liveSourceName, formatClock(runSimTimeS, true)).arg(measT.size()));
+    } else {
+        updateRunProgress(runFraction, runSimTimeS);
+    }
 
-    for (Plot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
+    for (SimPlot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
         plot->refreshLive();
 }
 
@@ -1780,4 +1913,324 @@ void SimulatorWnd::finishOfflineTab(int tabIndex, double avgBatteryCurrent, doub
                       /*config*/ true, /*logInfo*/ true, /*simulationSettings*/ true);
 
     qDebug() << "All simulations finished";
+}
+
+/*******************************************************************************
+ * Measured data: FILE (offline) and LIVE (device) sources
+ *
+ * The algorithms of the config table run on measured voltage and current
+ * through MeasuredAlgoRunner; the current generator, platform and battery
+ * model are not used. Plots: battery voltage and battery current (measured),
+ * SoC of every algorithm (+ the file's reference SoC when it has one).
+ ******************************************************************************/
+namespace {
+
+// "From File" has no meaning without a simulated current (the flags are made
+// per current profile): the default period of each algorithm is the one of
+// the BSS-DataStorage flags files (P every N rows of 10 ms)
+int measuredPeriodBins(const algoTableRow_t &row)
+{
+    if (row.periodMode == ALGO_PERIOD_FIXED) return std::max(1, row.period);
+    const QString n = AlgoRegistry::name(row.algo).toLower();
+    if (n == "adaptive") return 3;
+    if (n == "k0")       return 100;
+    if (n == "k2")       return 10000;
+    return 1;
+}
+
+} // namespace
+
+bool SimulatorWnd::configureMeasured(const QList<algoTableRow_t> &rows)
+{
+    if (!measuredRunner) {
+        measuredRunner = new MeasuredAlgoRunner(this);
+        connect(measuredRunner, &MeasuredAlgoRunner::sigBins, this, &SimulatorWnd::onMeasuredBins);
+    }
+
+    measuredData = measurementData_t{};
+    if (dataSource == DATA_SOURCE_FILE) {
+        QString info;
+        if (!MeasurementFile::load(measuredFilePath, &measuredData, &info)) {
+            QMessageBox::warning(this, "Measured file", info);
+            return false;
+        }
+        qDebug().noquote() << QString("Measured file %1: %2, %3 samples, %4 s%5")
+                                  .arg(QFileInfo(measuredFilePath).fileName(), measuredData.format)
+                                  .arg(measuredData.keysMs.size())
+                                  .arg((measuredData.keysMs.last() - measuredData.keysMs.first()) / 1000.0, 0, 'f', 1)
+                                  .arg(measuredData.socTruePct.isEmpty() ? "" : ", with reference SoC");
+        if (!info.isEmpty()) qDebug().noquote() << info;
+    }
+
+    MeasuredAlgoRunner::config_t cfg;
+    for (const algoTableRow_t &row : rows) {
+        cfg.algos      << row.algo;
+        cfg.periodBins << measuredPeriodBins(row);
+    }
+    cfg.parametersCsv = parametersPath;
+    cfg.ocvPolyCsv    = ocvPolyPath;
+    cfg.capacityMah   = BATTERY_CAPACITY_MAH;
+    cfg.binMs         = SAMPLE_PERIOD_S * 1000.0;
+    // A file with a reference SoC starts the algorithms from it; otherwise Initial SoC
+    cfg.initialSoc    = measuredData.socTruePct.isEmpty() ? initialSoC
+                                                          : measuredData.socTruePct.first() / 100.0;
+
+    QString error;
+    if (!measuredRunner->configure(cfg, &error)) {
+        QMessageBox::warning(this, "Algorithms", error);
+        return false;
+    }
+    for (int i = 0; i < cfg.algos.size(); i++)
+        qDebug().noquote() << QString("%1: runs every %2 samples (%3 ms)")
+                                  .arg(AlgoRegistry::name(cfg.algos[i])).arg(cfg.periodBins[i])
+                                  .arg(cfg.periodBins[i] * cfg.binMs);
+    setupMeasuredGraphs();
+    return true;
+}
+
+void SimulatorWnd::setupMeasuredGraphs()
+{
+    for (SimPlot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
+        plot->clearAllGraphs();
+
+    const QStringList names = measuredRunner ? measuredRunner->algoNames() : QStringList();
+    voltagePlot->setGraphLineStyle(0, Qt::SolidLine, COMPARE_COLORS[0], "Measured");
+    currentBatteryPlot->setGraphLineStyle(0, Qt::SolidLine, COMPARE_COLORS[1], "Measured");
+    for (int i = 0; i < names.size(); i++) {
+        const QColor color = COMPARE_COLORS[i % COMPARE_COLORS.size()];
+        if (i == 0) socPlot->setGraphLineStyle(0, Qt::SolidLine, color, names[0]);
+        else        socPlot->addLineGraph(color, names[i]);
+        socPlot->setGraphLineWidth(i, COMPARE_LINE_WIDTH);
+    }
+    if (!measuredData.socTruePct.isEmpty()) {
+        socPlot->addLineGraphWithStyle(QColor(0, 0, 0), "Reference", Qt::DashLine, COMPARE_LINE_WIDTH);
+    }
+    socPlot->enableLegend(true);
+    voltagePlot->enableLegend(false);
+    currentBatteryPlot->enableLegend(false);
+
+    measT.clear(); measV.clear(); measI.clear(); measRef.clear();
+    measSoc   = QVector<QVector<double>>(names.size());
+    measLevel = QVector<QVector<int>>(names.size());
+}
+
+void SimulatorWnd::startMeasuredFile()
+{
+    measuredRunner->reset();
+    setupMeasuredGraphs();
+    setToolBarEnabled(false, false, false, false, false, false, false);
+    setPlayStatus(LED_GREEN, "Measured file");
+    startRunProgress();
+    for (SimPlot *plot : { currentBatteryPlot, voltagePlot, socPlot }) plot->setReplotActive(false);
+
+    QVector<double> current = measuredData.currentMa;
+    if (invertMeasuredCurrent)
+        for (double &c : current) c = -c;
+
+    // Same input as a live device: batches of samples in V, mA, ms
+    const int total = measuredData.keysMs.size();
+    const int chunk = 50000;
+    for (int k = 0; k < total; k += chunk) {
+        const int n = std::min(chunk, total - k);
+        measuredRunner->onVoltageCurrentSamples(measuredData.voltageV.mid(k, n), current.mid(k, n),
+                                                measuredData.keysMs.mid(k, n), measuredData.keysMs.mid(k, n));
+        runSimTimeS = measT.isEmpty() ? 0.0 : measT.last();
+        updateRunProgress(double(k + n) / total, runSimTimeS);
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    }
+    measuredRunner->flush();
+    finishMeasured();
+    finishRunProgress(true);
+    setToolBarEnabled(/*play*/ true, /*stop*/ false, /*pause*/ false, /*speedUp*/ false,
+                      /*config*/ true, /*logInfo*/ true, /*simulationSettings*/ false);
+    setPlayStatus(LED_GREEN, "Done");
+}
+
+void SimulatorWnd::startMeasuredLive()
+{
+    QObject *device = nullptr;
+    if (liveSourceProvider)
+        for (const auto &d : liveSourceProvider())
+            if (d.first == liveSourceName) device = d.second;
+    if (!device) {
+        QMessageBox::warning(this, "Live", QString("Device \"%1\" is not connected any more. Open Config and pick a device.")
+                                               .arg(liveSourceName));
+        return;
+    }
+    const bool ok = connect(device, SIGNAL(sigVoltageCurrentSamplesReceived(QVector<double>,QVector<double>,QVector<double>,QVector<double>)),
+                            this,   SLOT(onMeasuredSamples(QVector<double>,QVector<double>,QVector<double>,QVector<double>)));
+    if (!ok) {
+        QMessageBox::warning(this, "Live", "The selected device has no voltage/current sample signal.");
+        return;
+    }
+    liveSource = device;
+    measuredRunner->reset();
+    setupMeasuredGraphs();
+    for (SimPlot *plot : { currentBatteryPlot, voltagePlot, socPlot }) plot->setReplotActive(true);
+
+    currentSimState = SIMULATION_PLAYING;
+    setToolBarEnabled(/*play*/ false, /*stop*/ true, /*pause*/ false, /*speedUp*/ false,
+                      /*config*/ false, /*logInfo*/ false, /*simulationSettings*/ false);
+    setPlayStatus(LED_GREEN, "Live: waiting for samples");
+    progressBar->setValue(0);
+    progressBar->setFormat(QString("Live from %1 - start the acquisition in the device window").arg(liveSourceName));
+    runSimTimeS = 0.0;
+    livePlotTimer->start(LIVE_PLOT_PERIOD_MS);
+    qDebug().noquote() << "Live run on" << liveSourceName;
+}
+
+void SimulatorWnd::stopMeasured()
+{
+    if (liveSource) {
+        disconnect(liveSource, nullptr, this, nullptr);
+        liveSource = nullptr;
+        finishMeasured();
+    }
+}
+
+void SimulatorWnd::onMeasuredSamples(QVector<double> voltage, QVector<double> current,
+                                     QVector<double> voltageKeys, QVector<double> currentKeys)
+{
+    if (!measuredRunner) return;
+    if (invertMeasuredCurrent)
+        for (double &c : current) c = -c;
+    measuredRunner->onVoltageCurrentSamples(voltage, current, voltageKeys, currentKeys);
+}
+
+double SimulatorWnd::measuredReferenceAt(double timeS) const
+{
+    // Last file sample at or before the end of the bin
+    const QVector<double> &keys = measuredData.keysMs;
+    auto it  = std::upper_bound(keys.begin(), keys.end(), timeS * 1000.0 - 1e-6);
+    int  idx = int(it - keys.begin()) - 1;
+    idx = std::clamp(idx, 0, int(measuredData.socTruePct.size()) - 1);
+    return measuredData.socTruePct[idx];
+}
+
+void SimulatorWnd::onMeasuredBins(QVector<double> timeS, QVector<double> voltageV, QVector<double> currentA,
+                                  QVector<QVector<double>> socPct, QVector<QVector<int>> level)
+{
+    measT += timeS;
+    measV += voltageV;
+    measI += currentA;
+    for (int a = 0; a < socPct.size() && a < measSoc.size(); a++) {
+        measSoc[a]   += socPct[a];
+        measLevel[a] += level[a];
+    }
+    if (!measuredData.socTruePct.isEmpty())
+        for (double t : timeS) measRef.append(measuredReferenceAt(t));
+    if (!timeS.isEmpty()) runSimTimeS = timeS.last();
+
+    if (dataSource != DATA_SOURCE_LIVE) return;   // file: drawn once in finishMeasured()
+
+    // Live: append, livePlotTimer redraws
+    voltagePlot->appendGraphDataOnly(0, voltageV, timeS);
+    currentBatteryPlot->appendGraphDataOnly(0, currentA, timeS);
+    for (int a = 0; a < socPct.size(); a++) socPlot->appendGraphDataOnly(a, socPct[a], timeS);
+}
+
+/* Full redraw, results to the log and to Params/outputs/<date>_<name>/ */
+void SimulatorWnd::finishMeasured()
+{
+    if (dataSource == DATA_SOURCE_FILE) {
+        for (int a = 0; a < measSoc.size(); a++) socPlot->setGraphDataOnly(a, measSoc[a], measT);
+        if (!measRef.isEmpty()) socPlot->setGraphDataOnly(measSoc.size(), measRef, measT);
+        voltagePlot->setGraphDataOnly(0, measV, measT);
+        currentBatteryPlot->setGraphDataOnly(0, measI, measT);
+    }
+    for (SimPlot *plot : { currentBatteryPlot, voltagePlot, socPlot }) {
+        plot->setReplotActive(true);
+        plot->replotOnly();
+    }
+    if (measT.isEmpty()) return;
+
+    const QStringList names = measuredRunner->algoNames();
+    for (int a = 0; a < names.size(); a++) {
+        const QVector<resultSection_t> r = measuredResults(a);
+        QStringList parts;
+        for (const resultSection_t &sec : r)
+            for (const resultRow_t &row : sec.rows) parts << row.label + " " + row.value;
+        qDebug().noquote() << names[a] + ": " + parts.join(", ");
+    }
+    writeMeasuredResults();
+}
+
+QVector<resultSection_t> SimulatorWnd::measuredResults(int a) const
+{
+    const QLocale numLocale(QLocale::English);
+    auto num = [&](double value, int decimals) { return numLocale.toString(value, 'f', decimals); };
+
+    double rmse = 0.0, mae = 0.0, maxErr = 0.0, bias = 0.0;
+    const bool haveRef = !measRef.isEmpty() && measRef.size() == measSoc[a].size();
+    if (haveRef) {
+        for (int k = 0; k < measRef.size(); k++) {
+            const double e = measSoc[a][k] - measRef[k];
+            rmse += e * e; mae += std::fabs(e); bias += e;
+            maxErr = std::max(maxErr, std::fabs(e));
+        }
+        rmse = std::sqrt(rmse / measRef.size());
+        mae /= measRef.size();
+        bias /= measRef.size();
+    }
+    double sumI = 0.0;
+    for (double i : measI) sumI += i;
+    const double avgIma   = measI.isEmpty() ? 0.0 : sumI / measI.size() * 1000.0;
+    const double chargeMah = sumI * SAMPLE_PERIOD_S / 3.6;   // [A*s] -> [mAh]
+
+    QVector<resultSection_t> r = {
+        { "General", {
+            { "Source",     dataSource == DATA_SOURCE_LIVE ? "Live: " + liveSourceName
+                                                           : QFileInfo(measuredFilePath).fileName() },
+            { "Algorithm",  measuredRunner->algoNames().value(a) },
+            { "Executions", numLocale.toString(measuredRunner->executions(a)) },
+            { "Samples (10 ms)", numLocale.toString(measT.size()) },
+            { "Duration",   formatSeconds(measT.last() - measT.first()) },
+        }},
+        { "State of Charge [%]", {
+            { "Initial SoC algo", num(measSoc[a].first(), 2) },
+            { "Final SoC algo",   num(measSoc[a].last(),  2), true },
+        }},
+        { "Measured", {
+            { "Final voltage [V]",       num(measV.last(), 4) },
+            { "Avg current [mA]",        num(avgIma, 3) },
+            { "Charge [mAh]",            num(chargeMah, 4) },
+        }},
+    };
+    if (haveRef) {
+        r[1].rows << resultRow_t{ "Final SoC reference", num(measRef.last(), 2) };
+        r << resultSection_t{ "SoC Algo Error vs reference [%]", {
+            { "RMSE",      num(rmse,   3), true },
+            { "MAE",       num(mae,    3), true },
+            { "Max error", num(maxErr, 3), true },
+            { "Bias",      num(bias,   3), true },
+        }};
+    }
+    return r;
+}
+
+void SimulatorWnd::writeMeasuredResults()
+{
+    const QString name = dataSource == DATA_SOURCE_LIVE ? QString("live_%1").arg(liveSourceName)
+                                                        : measuredFilePath;
+    const QString dir  = createRunOutputDir(QString(name).replace(QRegularExpression("[^A-Za-z0-9_./-]"), "_"));
+    QFile f(dir + "/measured_results.csv");
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        qDebug() << "Cannot write" << f.fileName();
+        return;
+    }
+    QTextStream out(&f);
+    const QStringList names = measuredRunner->algoNames();
+    out << "time_s,v_V,i_A";
+    if (!measRef.isEmpty()) out << ",soc_ref_pct";
+    for (const QString &n : names) out << ",soc_" << n << "_pct,level_" << n;
+    out << "\n";
+    for (int k = 0; k < measT.size(); k++) {
+        out << QString::number(measT[k], 'f', 3) << ',' << QString::number(measV[k], 'f', 5) << ','
+            << QString::number(measI[k], 'f', 6);
+        if (!measRef.isEmpty()) out << ',' << QString::number(measRef[k], 'f', 4);
+        for (int a = 0; a < measSoc.size(); a++)
+            out << ',' << QString::number(measSoc[a][k], 'f', 4) << ',' << measLevel[a][k];
+        out << "\n";
+    }
+    qDebug().noquote() << "Results written to" << f.fileName();
 }

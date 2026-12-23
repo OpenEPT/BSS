@@ -10,8 +10,13 @@
 #include <QAtomicInt>
 #include <QElapsedTimer>
 
-#include "Windows/Plot/plot.h"
+#include "SimPlot.h"
 #include "Processing/Simulator/SimulatorContainer.h"
+#include "Processing/Simulator/MeasuredAlgoRunner.h"
+#include "Processing/Simulator/MeasurementFile.h"
+#include <QPair>
+#include <QPointer>
+#include <functional>
 
 class QPushButton;
 class QToolButton;
@@ -40,6 +45,19 @@ typedef enum ledColor_e {
     LED_RED,
     LED_YELLOW
 } ledColor_e;
+
+/* Where the battery current and voltage come from.
+ *   SIMULATED: current profile from a file, voltage from the battery model
+ *              (current generator, platform, battery model, noise)
+ *   FILE:      measured current and voltage from a file (offline)
+ *   LIVE:      measured current and voltage from a connected device (online)
+ * FILE and LIVE feed the same algorithm block (MeasuredAlgoRunner) with the
+ * same input, so an offline replay of a recording gives the live result. */
+typedef enum dataSource_e {
+    DATA_SOURCE_SIMULATED = 0,
+    DATA_SOURCE_FILE      = 1,
+    DATA_SOURCE_LIVE      = 2
+} dataSource_e;
 
 /* All samples of one offline simulation, used for plotting. */
 typedef struct simulatorSamples_t {
@@ -116,6 +134,15 @@ class SimulatorWnd : public QMainWindow
 public:
     explicit SimulatorWnd(QWidget *parent = nullptr);
 
+    /* Live data source: (name, object) of every device that can stream samples.
+     * The object must have the signal
+     *   sigVoltageCurrentSamplesReceived(QVector<double> voltage [V], QVector<double> current [mA],
+     *                                    QVector<double> voltageKeys [ms], QVector<double> currentKeys [ms])
+     * (the OpenEPT GUI Device). Without a provider the Live source is disabled
+     * (standalone BSS). */
+    typedef QList<QPair<QString, QObject *>> liveSourceList_t;
+    void setLiveSourceProvider(std::function<liveSourceList_t()> provider) { liveSourceProvider = std::move(provider); }
+
 signals:
     void sigPlay();
     void sigStop();
@@ -150,12 +177,18 @@ private slots:
     void   finishRunProgress(bool done);
     double runFractionOf(const SimulatorContainer *c, int sample) const;
 
+    // Measured data (FILE / LIVE source)
+    void onMeasuredSamples(QVector<double> voltage, QVector<double> current,
+                           QVector<double> voltageKeys, QVector<double> currentKeys);
+    void onMeasuredBins(QVector<double> timeS, QVector<double> voltageV, QVector<double> currentA,
+                        QVector<QVector<double>> socPct, QVector<QVector<int>> level);
+
 private:
     // ── UI construction ──────────────────────────────────────────────────────
     void         createToolBar();
     void         createPlotsAndDocks();
     void         createStatusBar();
-    Plot        *createPlot(const QString &title, const QString &yLabel);
+    SimPlot        *createPlot(const QString &title, const QString &yLabel);
     QDockWidget *createDock(const QString &title, QWidget *content);
     QList<QDockWidget *> plotDocks() const;
 
@@ -175,6 +208,17 @@ private:
                           int tabCount, QSharedPointer<QAtomicInt> finishedCount);
     void clearAlgoTabs();
 
+    // ── Measured data (FILE / LIVE) ──────────────────────────────────────────
+    bool configureMeasured(const QList<algoTableRow_t> &rows);
+    void setupMeasuredGraphs();
+    void startMeasuredFile();
+    void startMeasuredLive();
+    void stopMeasured();
+    void finishMeasured();
+    void writeMeasuredResults();
+    QVector<resultSection_t> measuredResults(int algoIndex) const;
+    double measuredReferenceAt(double timeS) const;
+
     // ── Results ──────────────────────────────────────────────────────────────
     bool          isAlgoVisible(int tabIndex) const;
     void          replotAlgoComparison();
@@ -193,12 +237,12 @@ private:
     QToolButton *simulationSettingsBtn;
 
     // ── Plots (shared by all algos) ──────────────────────────────────────────
-    Plot *currentBatteryPlot;
-    Plot *currentSystemPlot;
-    Plot *currentPlatformPlot;
-    Plot *voltagePlot;
-    Plot *socPlot;
-    Plot *socErrorDiffPlot = nullptr;   // lives in outputDock
+    SimPlot *currentBatteryPlot;
+    SimPlot *currentSystemPlot;
+    SimPlot *currentPlatformPlot;
+    SimPlot *voltagePlot;
+    SimPlot *socPlot;
+    SimPlot *socErrorDiffPlot = nullptr;   // lives in outputDock
 
     // ── Docks ────────────────────────────────────────────────────────────────
     QDockWidget *currentBatteryDock;
@@ -253,6 +297,20 @@ private:
     double        runTotalSimTimeS = 0.0;
     double initialSoC    = 1.0;
     double endSoC        = 0.0;
+
+    // ── Data source ──────────────────────────────────────────────────────────
+    dataSource_e                      dataSource = DATA_SOURCE_SIMULATED;
+    QString                           measuredFilePath;
+    QString                           liveSourceName;
+    bool                              invertMeasuredCurrent = false;
+    std::function<liveSourceList_t()> liveSourceProvider;
+    QPointer<QObject>                 liveSource;          // connected while a live run is playing
+    MeasuredAlgoRunner               *measuredRunner = nullptr;
+    measurementData_t                 measuredData;        // FILE source
+    // Everything the runner produced in this run
+    QVector<double>          measT, measV, measI, measRef;
+    QVector<QVector<double>> measSoc;
+    QVector<QVector<int>>    measLevel;
 };
 
 #endif // SIMULATORWND_H

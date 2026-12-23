@@ -353,6 +353,22 @@ Selection of signals displayed in the GUI.
 * Online
 * Offline
 
+### Data Source
+
+The battery current and voltage can come from three sources (Config → Simulation → Data source):
+
+| Source | Current | Voltage | Runs |
+|---|---|---|---|
+| Simulated | current profile from the Current file + platform current | battery model (RC) + noise | online or offline |
+| Measured file | measured, from the file | measured, from the file | offline |
+| Device (live) | measured, streamed by a connected OpenEPT device | measured | live |
+
+The two measured sources feed the same algorithm block (`MeasuredAlgoRunner`): samples are averaged into 10 ms bins, and every algorithm in the table runs every N bins (Fixed mode: the Period column; From File mode: Adaptive 3, K0 100, K2 10000, others 1, as in the BSS-DataStorage flags). Each execution gets the last bin's current and voltage, the mean current since the previous execution and dt. Nothing is simulated, so only Battery voltage, Battery current and SoC are plotted. An offline replay of a recording gives the same result as the live run that produced it.
+
+Measured files: an OpenEPT GUI recording (`Voltage,VolTime,Current,CurTime`, V / ms / mA / ms) or a dataset (`time_s,i_meas_A,v_meas_V[,soc_true]`). With `soc_true` the reference SoC is plotted and the Simulator Log shows RMSE, MAE, max error and bias. Results are written to `outputs/<date>_<name>/measured_results.csv`.
+
+The live source is available when the simulator runs inside the OpenEPT GUI (BSS as a submodule): the GUI passes its connected devices with `SimulatorWnd::setLiveSourceProvider()`, and the simulator connects to each device's `sigVoltageCurrentSamplesReceived` (the signal the device window plots).
+
 ### Simulation Conditions
 
 * Initial conditions

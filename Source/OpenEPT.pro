@@ -68,6 +68,9 @@ SOURCES += \
     Windows/Simulator/SimulatorWindow.cpp \
     Windows/Simulator/DockTitleBar.cpp \
     Windows/Simulator/LogConsole.cpp \
+    Windows/Simulator/SimPlot.cpp \
+    Processing/Simulator/MeasurementFile.cpp \
+    Processing/Simulator/MeasuredAlgoRunner.cpp \
     Windows/WSSelection/selectworkspace.cpp \
     device.cpp \
     devicecontainer.cpp \
@@ -111,6 +114,9 @@ HEADERS += \
     Windows/Simulator/SimulatorWindow.h \
     Windows/Simulator/DockTitleBar.h \
     Windows/Simulator/LogConsole.h \
+    Windows/Simulator/SimPlot.h \
+    Processing/Simulator/MeasurementFile.h \
+    Processing/Simulator/MeasuredAlgoRunner.h \
     Windows/WSSelection/selectworkspace.h \
     device.h \
     devicecontainer.h \
