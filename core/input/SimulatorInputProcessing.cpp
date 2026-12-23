@@ -1,4 +1,4 @@
-#include "SimulatorInputProcessing.h"
+#include "core/input/SimulatorInputProcessing.h"
 #include <QFile>
 #include <QTextStream>
 #include <QStringList>

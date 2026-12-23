@@ -1,5 +1,5 @@
-#include "VoltageEstimator.h"
-#include "BatteryModel.h"
+#include "core/battery/VoltageEstimator.h"
+#include "core/battery/BatteryModel.h"
 #include <cmath>
 #include <QDebug>
 

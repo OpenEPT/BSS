@@ -5,16 +5,16 @@
 #include <QFile>
 #include <QTextStream>
 #include <memory>
-#include "SimulatorTypes.h"
-#include "SimulatorInputProcessing.h"
-#include "NoiseGenerator.h"
-#include "SocReference.h"
-#include "BatteryModel.h"
-#include "PlatformCurrent.h"
-#include "TimeTable.h"
-#include "Algo.h"
-#include "BatteryCurrentGenerator.h"
-#include "VoltageEstimator.h"
+#include "core/SimulatorTypes.h"
+#include "core/input/SimulatorInputProcessing.h"
+#include "core/input/NoiseGenerator.h"
+#include "core/battery/SocReference.h"
+#include "core/battery/BatteryModel.h"
+#include "core/platform/PlatformCurrent.h"
+#include "core/platform/TimeTable.h"
+#include "core/algo/Algo.h"
+#include "core/platform/BatteryCurrentGenerator.h"
+#include "core/battery/VoltageEstimator.h"
 
 /*******************************************************************************
  * SimulatorContainer - one complete simulation (one algo on one platform).

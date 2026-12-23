@@ -4,7 +4,7 @@
 #include <QString>
 #include <QVector>
 #include <functional>
-#include "SimulatorTypes.h"
+#include "core/SimulatorTypes.h"
 
 /*******************************************************************************
  * SimulatorInput - loads all CSV input files of the simulator.

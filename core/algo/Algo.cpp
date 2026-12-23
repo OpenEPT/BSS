@@ -1,4 +1,4 @@
-#include "Algo.h"
+#include "core/algo/Algo.h"
 
 Algo::Algo(const algoConfig_t &config, QObject *parent)
     : QObject(parent)

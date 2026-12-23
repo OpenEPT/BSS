@@ -1,5 +1,5 @@
-#include "AlgoRegistry.h"
-#include "UserAlgos/user_algos.h"
+#include "core/algo/AlgoRegistry.h"
+#include "core/algo/UserAlgos/user_algos.h"
 
 namespace
 {

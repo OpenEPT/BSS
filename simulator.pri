@@ -40,42 +40,42 @@ win32 {
 SIM = $$PWD
 
 SOURCES += \
-    $$SIM/core/Algo.cpp \
-    $$SIM/core/AlgoRegistry.cpp \
-    $$SIM/core/UserAlgos/user_algos.c \
-    $$SIM/core/UserAlgos/example_cc.c \
-    $$SIM/core/BatteryCurrentGenerator.cpp \
-    $$SIM/core/BatteryModel.cpp \
-    $$SIM/core/NoiseGenerator.cpp \
-    $$SIM/core/PlatformCurrent.cpp \
     $$SIM/core/SimulatorContainer.cpp \
-    $$SIM/core/SimulatorInputProcessing.cpp \
-    $$SIM/core/SocReference.cpp \
-    $$SIM/core/TimeTable.cpp \
-    $$SIM/core/VoltageEstimator.cpp \
-    $$SIM/core/MeasurementFile.cpp \
-    $$SIM/core/MeasuredAlgoRunner.cpp \
+    $$SIM/core/battery/BatteryModel.cpp \
+    $$SIM/core/battery/VoltageEstimator.cpp \
+    $$SIM/core/battery/SocReference.cpp \
+    $$SIM/core/platform/PlatformCurrent.cpp \
+    $$SIM/core/platform/BatteryCurrentGenerator.cpp \
+    $$SIM/core/platform/TimeTable.cpp \
+    $$SIM/core/input/SimulatorInputProcessing.cpp \
+    $$SIM/core/input/NoiseGenerator.cpp \
+    $$SIM/core/algo/Algo.cpp \
+    $$SIM/core/algo/AlgoRegistry.cpp \
+    $$SIM/core/algo/UserAlgos/user_algos.c \
+    $$SIM/core/algo/UserAlgos/example_cc.c \
+    $$SIM/core/measured/MeasurementFile.cpp \
+    $$SIM/core/measured/MeasuredAlgoRunner.cpp \
     $$SIM/ui/SimulatorWindow.cpp \
     $$SIM/ui/DockTitleBar.cpp \
     $$SIM/ui/LogConsole.cpp \
     $$SIM/ui/SimPlot.cpp
 
 HEADERS += \
-    $$SIM/core/Algo.h \
-    $$SIM/core/AlgoRegistry.h \
-    $$SIM/core/UserAlgos/user_algos.h \
-    $$SIM/core/BatteryCurrentGenerator.h \
-    $$SIM/core/BatteryModel.h \
-    $$SIM/core/NoiseGenerator.h \
-    $$SIM/core/PlatformCurrent.h \
     $$SIM/core/SimulatorContainer.h \
-    $$SIM/core/SimulatorInputProcessing.h \
     $$SIM/core/SimulatorTypes.h \
-    $$SIM/core/SocReference.h \
-    $$SIM/core/TimeTable.h \
-    $$SIM/core/VoltageEstimator.h \
-    $$SIM/core/MeasurementFile.h \
-    $$SIM/core/MeasuredAlgoRunner.h \
+    $$SIM/core/battery/BatteryModel.h \
+    $$SIM/core/battery/VoltageEstimator.h \
+    $$SIM/core/battery/SocReference.h \
+    $$SIM/core/platform/PlatformCurrent.h \
+    $$SIM/core/platform/BatteryCurrentGenerator.h \
+    $$SIM/core/platform/TimeTable.h \
+    $$SIM/core/input/SimulatorInputProcessing.h \
+    $$SIM/core/input/NoiseGenerator.h \
+    $$SIM/core/algo/Algo.h \
+    $$SIM/core/algo/AlgoRegistry.h \
+    $$SIM/core/algo/UserAlgos/user_algos.h \
+    $$SIM/core/measured/MeasurementFile.h \
+    $$SIM/core/measured/MeasuredAlgoRunner.h \
     $$SIM/ui/SimulatorWindow.h \
     $$SIM/ui/DockTitleBar.h \
     $$SIM/ui/LogConsole.h \

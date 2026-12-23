@@ -17,9 +17,9 @@ request here whenever the library changes. Do not edit them by hand.
 
 ## How the simulator uses it
 
-`core/AlgoRegistry` lists the library algorithms
+`core/algo/AlgoRegistry` lists the library algorithms
 (`OPENEPT_ALGO_Count` / `OPENEPT_ALGO_Get`) followed by the user algorithms of
-`core/UserAlgos/`. The Config dialog fills the Algorithm list
+`core/algo/UserAlgos/`. The Config dialog fills the Algorithm list
 from it. `Algo.cpp` only calls `step()` with the measured current, the mean
 current since the last run, the voltage and dt, and gets back the SoC, an
 execution level (plots/log) and the execution time on the MCU (TimeTable).

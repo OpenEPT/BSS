@@ -3,7 +3,7 @@
 
 #include <QObject>
 #include <QString>
-#include "SimulatorTypes.h"
+#include "core/SimulatorTypes.h"
 
 /*******************************************************************************
  * TimeTable - execution time model of the algorithm phases.

@@ -1,4 +1,4 @@
-#include "PlatformCurrent.h"
+#include "core/platform/PlatformCurrent.h"
 
 PlatformCurrent::PlatformCurrent(platformType_e platform, QObject *parent)
     : QObject(parent)

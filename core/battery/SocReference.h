@@ -1,7 +1,7 @@
 #ifndef SOCREFERENCE_H
 #define SOCREFERENCE_H
 
-#include "SimulatorTypes.h"
+#include "core/SimulatorTypes.h"
 
 /*******************************************************************************
  * SocReference - reference SoC by coulomb counting, clamped to [0, 1].

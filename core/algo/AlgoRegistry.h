@@ -3,7 +3,7 @@
 
 #include <QString>
 #include "openept_algo.h"
-#include "SimulatorTypes.h"
+#include "core/SimulatorTypes.h"
 
 /*******************************************************************************
  * AlgoRegistry - every algorithm the simulator can run.

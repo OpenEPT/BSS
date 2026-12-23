@@ -1,5 +1,5 @@
-#include "BatteryCurrentGenerator.h"
-#include "Algo.h"
+#include "core/platform/BatteryCurrentGenerator.h"
+#include "core/algo/Algo.h"
 
 BatteryCurrentGenerator::BatteryCurrentGenerator(QObject *parent)
     : QObject(parent)

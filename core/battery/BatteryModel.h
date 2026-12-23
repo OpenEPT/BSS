@@ -2,8 +2,8 @@
 #define BATTERYMODEL_H
 
 #include <QVector>
-#include "SimulatorTypes.h"
-#include "SocReference.h"
+#include "core/SimulatorTypes.h"
+#include "core/battery/SocReference.h"
 
 class SimulatorInput;
 

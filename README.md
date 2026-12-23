@@ -259,7 +259,12 @@ The frontend provides an intuitive graphical interface for simulation configurat
 ```
 simulator.pri            the simulator as a qmake module: the one list of its files
 app/BSS.pro              the simulator as its own program (main.cpp)
-core/                    backend: models, algorithms, MeasuredAlgoRunner, MeasurementFile
+core/                    backend, no windows: SimulatorContainer (runs a simulation), SimulatorTypes
+  battery/               BatteryModel, VoltageEstimator, SocReference
+  platform/              PlatformCurrent, BatteryCurrentGenerator, TimeTable (what running the algorithm costs)
+  input/                 SimulatorInputProcessing (CSV inputs), NoiseGenerator
+  algo/                  Algo, AlgoRegistry (libalgo), UserAlgos/ (your own algorithms)
+  measured/              MeasurementFile, MeasuredAlgoRunner (algorithms on measured data, file or live)
 ui/                      frontend: SimulatorWindow, SimPlot (GUI Plot + simulator extras), LogConsole, DockTitleBar
 resources/               simulator icons (resources/simulator.qrc, served as :/simulator/...)
 docs/                    images for this README
@@ -293,7 +298,7 @@ The simulator draws with the OpenEPT GUI's display components, not copies of the
 
 ## Adding to the simulator
 
-New modules go to `core/`, new windows and dialogs to `ui/`, and every new file is listed once in `simulator.pri`. Apart from the display components above, simulator code does not use OpenEPT GUI classes (Device, DataProcessing, ...); what the GUI provides at run time comes in through functions such as `SimulatorWnd::setLiveSourceProvider()`.
+New modules go to the matching folder in `core/` (a new algorithm to `core/algo/UserAlgos/`), new windows and dialogs to `ui/`, and every new file is listed once in `simulator.pri`. Apart from the display components above, simulator code does not use OpenEPT GUI classes (Device, DataProcessing, ...); what the GUI provides at run time comes in through functions such as `SimulatorWnd::setLiveSourceProvider()`.
 
 # Main GUI
 

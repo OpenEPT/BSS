@@ -1,5 +1,5 @@
-#include "BatteryModel.h"
-#include "SimulatorInputProcessing.h"
+#include "core/battery/BatteryModel.h"
+#include "core/input/SimulatorInputProcessing.h"
 #include <QDebug>
 
 void BatteryModel::init(const SimulatorInput &input)

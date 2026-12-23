@@ -2,7 +2,7 @@
 #define VOLTAGEESTIMATOR_H
 
 #include <QObject>
-#include "SimulatorTypes.h"
+#include "core/SimulatorTypes.h"
 
 class BatteryModel;
 

@@ -2,7 +2,7 @@
 #define PLATFORMCURRENT_H
 
 #include <QObject>
-#include "SimulatorTypes.h"
+#include "core/SimulatorTypes.h"
 
 /*******************************************************************************
  * PlatformCurrent - current consumed by the platform while the algo runs.

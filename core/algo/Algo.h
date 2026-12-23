@@ -3,8 +3,8 @@
 
 #include <QObject>
 #include <QVector>
-#include "AlgoRegistry.h"
-#include "SimulatorTypes.h"
+#include "core/algo/AlgoRegistry.h"
+#include "core/SimulatorTypes.h"
 
 /*******************************************************************************
  * Algo - SoC estimation algorithm with its execution scheduling.

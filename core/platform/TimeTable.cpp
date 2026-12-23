@@ -1,4 +1,4 @@
-#include "TimeTable.h"
+#include "core/platform/TimeTable.h"
 
 TimeTable::TimeTable(const QString &initialName, QObject *parent)
     : QObject(parent)

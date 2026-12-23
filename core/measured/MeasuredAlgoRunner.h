@@ -4,8 +4,8 @@
 #include <QObject>
 #include <QStringList>
 #include <QVector>
-#include "AlgoRegistry.h"
-#include "SimulatorInputProcessing.h"
+#include "core/algo/AlgoRegistry.h"
+#include "core/input/SimulatorInputProcessing.h"
 
 /*******************************************************************************
  * MeasuredAlgoRunner - runs SoC algorithms on MEASURED voltage and current.

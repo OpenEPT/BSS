@@ -1,4 +1,4 @@
-#include "SimulatorContainer.h"
+#include "core/SimulatorContainer.h"
 
 #include <QFileInfo>
 #include <QDebug>

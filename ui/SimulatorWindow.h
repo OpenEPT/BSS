@@ -12,8 +12,8 @@
 
 #include "SimPlot.h"
 #include "core/SimulatorContainer.h"
-#include "core/MeasuredAlgoRunner.h"
-#include "core/MeasurementFile.h"
+#include "core/measured/MeasuredAlgoRunner.h"
+#include "core/measured/MeasurementFile.h"
 #include <QPair>
 #include <QPointer>
 #include <functional>

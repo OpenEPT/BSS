@@ -1,4 +1,4 @@
-#include "SocReference.h"
+#include "core/battery/SocReference.h"
 #include <algorithm>
 
 double SocReference::integrate(double currentA, double Ts)

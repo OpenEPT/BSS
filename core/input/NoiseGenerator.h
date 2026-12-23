@@ -1,7 +1,7 @@
 #ifndef NOISEGENERATOR_H
 #define NOISEGENERATOR_H
 
-#include "SimulatorTypes.h"
+#include "core/SimulatorTypes.h"
 
 class SimulatorInput;
 
