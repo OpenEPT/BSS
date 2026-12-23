@@ -53,13 +53,13 @@ SimPlot::SimPlot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEn
         btn->setFixedSize(size, size);
     };
 
-    setupBtn(zoomIn,    ":/images/NewSet/zoom_in.png",       "Zoom in");
-    setupBtn(zoomOut,   ":/images/NewSet/zoom_out.png",      "Zoom out");
-    setupBtn(zoomExpand,":/images/NewSet/expand.png",        "Fit to full data");
-    setupBtn(zoomArea,  ":/images/NewSet/zoom_area.png",     "Zoom area");
-    setupBtn(moveGraph, ":/images/NewSet/moveGraph.png",     "Move graph");
-    setupBtn(trackGraph,":/images/NewSet/tracking_graph.png","Enable graph tracking");
-    setupBtn(saveGraph, ":/images/NewSet/save.png",          "Save graph as image");
+    setupBtn(zoomIn,    ":/images/Simulator/plot/zoom_in.png",       "Zoom in");
+    setupBtn(zoomOut,   ":/images/Simulator/plot/zoom_out.png",      "Zoom out");
+    setupBtn(zoomExpand,":/images/Simulator/plot/expand.png",        "Fit to full data");
+    setupBtn(zoomArea,  ":/images/Simulator/plot/zoom_area.png",     "Zoom area");
+    setupBtn(moveGraph, ":/images/Simulator/plot/moveGraph.png",     "Move graph");
+    setupBtn(trackGraph,":/images/Simulator/plot/tracking_graph.png","Enable graph tracking");
+    setupBtn(saveGraph, ":/images/Simulator/plot/save.png",          "Save graph as image");
 
     // ── Layout ────────────────────────────────────────────────────────────
     QVBoxLayout *buttonsLayout = new QVBoxLayout();

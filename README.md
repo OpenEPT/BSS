@@ -254,33 +254,28 @@ The frontend provides an intuitive graphical interface for simulation configurat
 
 # Getting Started
 
-Launch the application executable to start the simulator.
+## Repository layout
 
-## Step 1 – Measurement Logging
+```
+simulator.pri            the simulator as a qmake module: the one list of its files
+standalone/BSS.pro       the simulator as its own program (main.cpp + QCustomPlot)
+Source/Processing/Simulator   backend: modules, MeasuredAlgoRunner, MeasurementFile
+Source/Windows/Simulator      frontend: SimulatorWindow, SimPlot, LogConsole, DockTitleBar
+Source/images/Simulator       icons (Source/simulator.qrc)
+libs/                    prebuilt Algo library (openept_algo.h + libalgo.a)
+```
 
-When the application starts, the dialog shown in Figure 2 appears.
+## Standalone
 
-![First window](images/FirstStep.png)
+Open `standalone/BSS.pro` in Qt Creator (or `qmake standalone/BSS.pro && make`) and run `BSS`. The simulator window opens directly. All data sources except "Device (live)" are available.
 
-**Figure 2.** Measurement logging dialog.
+## Inside the OpenEPT GUI
 
-This window asks whether simulation measurements should be saved.
+The OpenEPT GUI includes this repository as the git submodule `Source/Simulator` and builds it with `include(Simulator/simulator.pri)`; it opens from the GUI's Simulator menu, where the live device source is also available.
 
----
+## Adding to the simulator
 
-## Step 2 – Framework Launcher
-
-After confirming the previous dialog, the launcher window shown in Figure 3 appears.
-
-![Second window](images/SecondStep.png)
-
-**Figure 3.** Framework launcher.
-
-Click the highlighted button to open the simulator GUI.
-
-These initialization steps are required because the simulator is integrated into the OpenEPT project as an independent framework.
-
----
+New modules go to `Source/Processing/Simulator`, new windows and dialogs to `Source/Windows/Simulator`, and every new file is listed once in `simulator.pri`. Simulator code must not use OpenEPT GUI classes (Device, the GUI's Plot, ...), so that it builds on its own; what the GUI provides comes in through functions such as `SimulatorWnd::setLiveSourceProvider()`.
 
 # Main GUI
 
