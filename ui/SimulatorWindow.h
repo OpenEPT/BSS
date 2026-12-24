@@ -307,6 +307,7 @@ private:
     QPointer<QObject>                 liveSource;          // connected while a live run is playing
     MeasuredAlgoRunner               *measuredRunner = nullptr;
     measurementData_t                 measuredData;        // FILE source
+    QStringList                       measuredLabels;      // "K0 @ 1 s", one per algorithm
     // Everything the runner produced in this run
     QVector<double>          measT, measV, measI, measRef;
     QVector<QVector<double>> measSoc;

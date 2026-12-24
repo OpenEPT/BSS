@@ -134,6 +134,37 @@ QString algoDisplayName(algoId_t algo)
     return n.isEmpty() ? QString("Unknown") : n;
 }
 
+/* Samples (10 ms each) between two runs of the algorithm. "From File": the
+ * period of the BSS-DataStorage flags files (make_flags.py), which is also
+ * used on measured data, where there are no flags. */
+int defaultPeriodSamples(algoId_t algo)
+{
+    const QString n = AlgoRegistry::name(algo).toLower();
+    if (n == "adaptive") return 3;
+    if (n == "k0")       return 100;
+    if (n == "k2")       return 10000;
+    return 1;
+}
+
+int effectivePeriodSamples(const algoTableRow_t &row)
+{
+    return row.periodMode == ALGO_PERIOD_FIXED ? std::max(1, row.period) : defaultPeriodSamples(row.algo);
+}
+
+/* 1 -> "10 ms", 3 -> "30 ms", 100 -> "1 s", 10000 -> "100 s" */
+QString periodText(int samples)
+{
+    const int ms = samples * 10;
+    if (ms < 1000) return QString("%1 ms").arg(ms);
+    return QString("%1 s").arg(QString::number(ms / 1000.0, 'g', 6));
+}
+
+/* Name with the period, used in legends, tabs and tables: "K0 @ 1 s" */
+QString algoLabel(algoId_t algo, int periodSamples)
+{
+    return algoDisplayName(algo) + " @ " + periodText(periodSamples);
+}
+
 /* Algo name used in file names: letters and digits, every other run of
  * characters becomes one '_' (e.g. "K0", "Adaptive", "User CC (example)" -> "User_CC_example") */
 QString algoFileTag(algoId_t algo)
@@ -215,7 +246,9 @@ void appendAlgoTableRow(QTableWidget *table, const algoTableRow_t &row)
         algoChoiceLabel(row.algo),
         platformName(row.platform),
         periodModeLabel(row.periodMode),
-        row.periodMode == ALGO_PERIOD_FIXED ? QString::number(row.period) : "-",
+        row.periodMode == ALGO_PERIOD_FIXED
+            ? QString("%1 (%2)").arg(periodText(row.period)).arg(row.period)
+            : periodText(defaultPeriodSamples(row.algo)),
         batteryLabel(row.batteryMah),
     };
     const QVariant cellData[ALGO_TABLE_COL_COUNT] = {
@@ -764,7 +797,7 @@ void SimulatorWnd::onConfigClicked()
     controlsWidget->setFixedWidth(CONFIG_CONTROLS_WIDTH);
 
     QTableWidget *algoTable = new QTableWidget(0, ALGO_TABLE_COL_COUNT);
-    algoTable->setHorizontalHeaderLabels({"Algorithm", "Platform", "Mode", "Period [samples]", "Battery"});
+    algoTable->setHorizontalHeaderLabels({"Algorithm", "Platform", "Mode", "Period", "Battery"});
     algoTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     algoTable->verticalHeader()->setVisible(true);
     algoTable->verticalHeader()->setDefaultAlignment(Qt::AlignCenter);
@@ -949,7 +982,7 @@ void SimulatorWnd::onConfigClicked()
         algoTab_t tab;
         tab.algo         = row.algo;
         tab.platform     = row.platform;
-        tab.algoName     = algoDisplayName(row.algo);
+        tab.algoName     = algoLabel(row.algo, effectivePeriodSamples(row));
         tab.platformName = platformName(row.platform);
         tab.container    = new SimulatorContainer(row.algo, row.platform, this);
 
@@ -1338,7 +1371,7 @@ void SimulatorWnd::onLogInfoClicked()
     QStringList                       columns;
     QVector<QVector<resultSection_t>> results;
     if (dataSource != DATA_SOURCE_SIMULATED && measuredRunner && !measT.isEmpty()) {
-        const QStringList names = measuredRunner->algoNames();
+        const QStringList names = measuredLabels;
         for (int i = 0; i < names.size(); i++) {
             columns << names[i];
             results << measuredResults(i);
@@ -1925,17 +1958,9 @@ void SimulatorWnd::finishOfflineTab(int tabIndex, double avgBatteryCurrent, doub
  ******************************************************************************/
 namespace {
 
-// "From File" has no meaning without a simulated current (the flags are made
-// per current profile): the default period of each algorithm is the one of
-// the BSS-DataStorage flags files (P every N rows of 10 ms)
 int measuredPeriodBins(const algoTableRow_t &row)
 {
-    if (row.periodMode == ALGO_PERIOD_FIXED) return std::max(1, row.period);
-    const QString n = AlgoRegistry::name(row.algo).toLower();
-    if (n == "adaptive") return 3;
-    if (n == "k0")       return 100;
-    if (n == "k2")       return 10000;
-    return 1;
+    return effectivePeriodSamples(row);
 }
 
 } // namespace
@@ -1984,6 +2009,9 @@ bool SimulatorWnd::configureMeasured(const QList<algoTableRow_t> &rows)
         qDebug().noquote() << QString("%1: runs every %2 samples (%3 ms)")
                                   .arg(AlgoRegistry::name(cfg.algos[i])).arg(cfg.periodBins[i])
                                   .arg(cfg.periodBins[i] * cfg.binMs);
+    measuredLabels.clear();
+    for (int i = 0; i < cfg.algos.size(); i++)
+        measuredLabels << algoLabel(cfg.algos[i], cfg.periodBins[i]);
     setupMeasuredGraphs();
     return true;
 }
@@ -1993,7 +2021,7 @@ void SimulatorWnd::setupMeasuredGraphs()
     for (SimPlot *plot : { currentBatteryPlot, currentSystemPlot, currentPlatformPlot, voltagePlot, socPlot })
         plot->clearAllGraphs();
 
-    const QStringList names = measuredRunner ? measuredRunner->algoNames() : QStringList();
+    const QStringList names = measuredLabels;
     voltagePlot->setGraphLineStyle(0, Qt::SolidLine, COMPARE_COLORS[0], "Measured");
     currentBatteryPlot->setGraphLineStyle(0, Qt::SolidLine, COMPARE_COLORS[1], "Measured");
     for (int i = 0; i < names.size(); i++) {
@@ -2144,7 +2172,7 @@ void SimulatorWnd::finishMeasured()
     }
     if (measT.isEmpty()) return;
 
-    const QStringList names = measuredRunner->algoNames();
+    const QStringList names = measuredLabels;
     for (int a = 0; a < names.size(); a++) {
         const QVector<resultSection_t> r = measuredResults(a);
         QStringList parts;
@@ -2181,7 +2209,7 @@ QVector<resultSection_t> SimulatorWnd::measuredResults(int a) const
         { "General", {
             { "Source",     dataSource == DATA_SOURCE_LIVE ? "Live: " + liveSourceName
                                                            : QFileInfo(measuredFilePath).fileName() },
-            { "Algorithm",  measuredRunner->algoNames().value(a) },
+            { "Algorithm",  measuredLabels.value(a) },
             { "Executions", numLocale.toString(measuredRunner->executions(a)) },
             { "Samples (10 ms)", numLocale.toString(measT.size()) },
             { "Duration",   formatSeconds(measT.last() - measT.first()) },

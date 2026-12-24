@@ -17,6 +17,17 @@ SimPlot::SimPlot(int mw, int mh, bool aEnableTracking, QWidget *parent, bool aEn
     }
     qcp->legend->setVisible(aEnableLegend);
     connect(qcp->xAxis, SIGNAL(rangeChanged(QCPRange)), this, SLOT(onXRangeChanged(QCPRange)));
+
+    // Click on a legend entry hides / shows its line; a hidden line has a grey name
+    connect(qcp, &QCustomPlot::legendClick, this,
+            [this](QCPLegend *, QCPAbstractLegendItem *item, QMouseEvent *) {
+                auto *pItem = qobject_cast<QCPPlottableLegendItem *>(item);
+                if (!pItem) return;
+                QCPAbstractPlottable *p = pItem->plottable();
+                p->setVisible(!p->visible());
+                pItem->setTextColor(p->visible() ? QColor(0, 0, 0) : QColor(180, 180, 180));
+                qcp->replot();
+            });
 }
 
 int SimPlot::graphCount() const             { return qcp->graphCount(); }

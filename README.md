@@ -31,7 +31,7 @@ Opening the simulator: in the OpenEPT GUI use **Simulator > Battery simulator...
 | 5 | **Simulator Log** | Table with the results of every algorithm (SoC, charge, timing, errors). |
 | 6 | **Plot tools** | The OpenEPT GUI plot tools, from top to bottom: zoom in, zoom out, fit to data, zoom to area, move, lock the X axis with other locked plots, save as PNG/SVG, tracking (follows the newest data). |
 | 7 | **Panel buttons** | Full screen, detach/attach and close for each panel. Detached panels can be moved to another screen. |
-| 8 | **Plots** | Battery current, system current, platform current, battery voltage and SoC. Which ones are shown is set in Config. |
+| 8 | **Plots** | Battery current, system current, platform current, battery voltage and SoC. Which ones are shown is set in Config. Every algorithm is named with the period it runs at, e.g. `K0 @ 1 s`. Click a name in the legend to hide or show that line (a hidden line has a grey name). |
 | 9 | **Log Console** | Messages of the simulator: loaded files, algorithm periods, results and errors. Read it first when something does not work. |
 | 10 | **Status** | State of the run and of the configuration (green = OK). |
 | 11 | **Progress** | Progress of the run, simulated time and real time spent. For a live run: device, duration and number of samples. |
@@ -51,7 +51,7 @@ Opening the simulator: in the OpenEPT GUI use **Simulator > Battery simulator...
 | 5 | **Input Files** | Current profile, OCV, battery parameters and noise. By default they are taken from `BSS-DataStorage` (see [Where the files are](#where-the-files-are)). Choosing a current also picks the noise file of the same name. |
 | 6 | **Algorithm row** | Algorithm, platform (MCU it runs on), mode (*From File*: when the algorithm runs comes from the flags file of the current; *Fixed*: every *Period* samples) and battery capacity. |
 | 7 | **Add to list** | Adds the row to the table. Add as many algorithms as you want to compare. |
-| 8 | **Algorithm table** | Algorithms of the next run. *Remove selected* and *Clear all* are below it. |
+| 8 | **Algorithm table** | Algorithms of the next run, with the period each one runs at (*From File*: the period of the flags files, e.g. K0 1 s, Adaptive 30 ms). *Remove selected* and *Clear all* are below it. |
 | 9 | **Apply** | Saves the configuration and loads the files. The status turns green when everything loaded. |
 
 ---
