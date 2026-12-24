@@ -47,6 +47,8 @@ public:
         QString         ocvPolyCsv;            // inputs/battery/ocv_poly_10.csv ("" = built-in)
         double          capacityMah  = 457.0;
         double          initialSoc   = 1.0;    // [0..1]
+        QList<double>   capacitiesMah;         // per algorithm: capacity it is told (missing/<=0 = capacityMah)
+        QList<double>   initialSocOffsets;     // per algorithm: added to initialSoc, [0..1] (missing = 0)
         double          binMs        = 10.0;   // [ms]
     };
 
@@ -84,6 +86,7 @@ private:
         const openept_algo_desc_t *desc  = nullptr;
         void                      *state = nullptr;
         double                     soc   = 1.0;
+        double                     initialSoc = 1.0;   // [0..1] start of this algorithm
         int                        periodBins = 1;
         double                     periodSumI = 0.0;   // [A] summed since the last run
         int                        periodCnt  = 0;     // bins since the last run

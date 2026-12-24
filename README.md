@@ -2,7 +2,7 @@
 
 BSS simulates battery-powered embedded platforms running State of Charge (SoC) estimation algorithms, and runs the same algorithms on measured data: from a file or live from an OpenEPT device. It is part of the [OpenEPT GUI](https://github.com/OpenEPT/GUI) (git submodule `Source/Simulator`) and also builds as its own program.
 
-This page is a short guide to the simulator window: what each part is, and the steps for the four things you usually do with it.
+This page is a short guide to the simulator window: what each part is, and the steps for the things you usually do with it.
 
 * [The main window](#the-main-window)
 * [Config window](#config-window)
@@ -10,6 +10,7 @@ This page is a short guide to the simulator window: what each part is, and the s
 * [Use case 2: Run algorithms on a measured file](#use-case-2-run-algorithms-on-a-measured-file)
 * [Use case 3: Run algorithms live on an OpenEPT device](#use-case-3-run-algorithms-live-on-an-openept-device)
 * [Use case 4: Add your own algorithm](#use-case-4-add-your-own-algorithm)
+* [Use case 5: Sweeps and analyses](#use-case-5-sweeps-and-analyses)
 * [Comparing results](#comparing-results)
 * [Where the files are](#where-the-files-are)
 * [Building and developing](#building-and-developing)
@@ -49,10 +50,11 @@ Opening the simulator: in the OpenEPT GUI use **Simulator > Battery simulator...
 | 3 | **Data source** | Where voltage and current come from: *Simulated* (current profile + battery model), *Measured file* or *Device (live)*. See the use cases below. |
 | 4 | **Plots** | Which plots the main window shows. |
 | 5 | **Input Files** | Current profile, OCV, battery parameters and noise. By default they are taken from `BSS-DataStorage` (see [Where the files are](#where-the-files-are)). Choosing a current also picks the noise file of the same name. |
-| 6 | **Algorithm row** | Algorithm, platform (MCU it runs on), mode (*From File*: when the algorithm runs comes from the flags file of the current; *Fixed*: every *Period* samples) and battery capacity. |
+| 6 | **Algorithm row** | Algorithm, platform (MCU it runs on), mode (*From File*: when the algorithm runs comes from the flags file of the current; *Fixed*: every *Period* samples), **Battery** (nominal capacity, the algorithm is told this one), **SoC error** (the algorithm starts at Initial SoC + this error) and **Health** (aged battery: the real capacity is Battery × Health, the algorithm still assumes Battery). Leave SoC error at 0 % and Health at 100 % for a normal run. |
 | 7 | **Add to list** | Adds the row to the table. Add as many algorithms as you want to compare. |
-| 8 | **Algorithm table** | Algorithms of the next run, with the period each one runs at (*From File*: the period of the flags files, e.g. K0 1 s, Adaptive 30 ms). *Remove selected* and *Clear all* are below it. |
-| 9 | **Apply** | Saves the configuration and loads the files. The status turns green when everything loaded. |
+| 8 | **Sweep** | Adds one row per value: the settings of the row above, with one parameter changed. See [Use case 5](#use-case-5-sweeps-and-analyses). |
+| 9 | **Algorithm table** | Runs of the next simulation, with the period each one runs at (*From File*: the period of the flags files, e.g. K0 1 s, Adaptive 30 ms). *Remove selected* and *Clear all* are below it. |
+| 10 | **Apply** | Saves the configuration and loads the files. The status turns green when everything loaded. |
 
 ---
 
@@ -128,6 +130,45 @@ The library algorithms (CC, K0, K2, Adaptive, ...) come as a prebuilt library (`
 
 ---
 
+## Use case 5: Sweeps and analyses
+
+A sweep runs the same algorithm several times with one parameter changed, and the **Sweep** tab of the Simulator Log compares the runs.
+
+1. Press **Config** (3). Set up the row as for one run (6): algorithm, platform, mode, battery.
+2. In **Sweep** (8) pick the parameter and type the values, separated by commas:
+
+| Sweep | Values | What it shows |
+|-------|--------|---------------|
+| Period [samples] | `1, 10, 100, 1000` (1 sample = 10 ms) | How often the algorithm must run: error against the time it costs. Sets the mode to *Fixed*. |
+| Platform | `ESP32, NXP, STM32, NRF` | What running on each MCU costs. |
+| Battery [mAh] | `457, 1000, 2000` | The same profile on a smaller or larger battery. |
+| Initial SoC error [%] | `-20, -10, -5, 0` | Wrong start: the algorithm starts at Initial SoC + error. Shows whether and how fast it corrects itself. |
+| Battery health [%] | `100, 90, 80, 70` | Aged battery: the real capacity drops, the algorithm still assumes the nominal Battery capacity. |
+
+3. **Add sweep** adds one row per value. Press it again for the next algorithm, or for a second parameter. The rows get the parameters in their names (`K0 @ 1 s, SoC -10 %`) and in their output files (`K0_ESP32_S-10.csv`; `T` period, `C` capacity, `S` SoC error, `H` health). More than 40 runs asks before adding them.
+4. **Apply**, **Play**, then open **Simulator Log** (5) and the **Sweep** tab.
+
+![Sweep: period](docs/img/sweep_period.png)
+
+1. The **Sweep** tab is next to *Comparison* whenever there is more than one run.
+2. One line per run: its parameters, the SoC error (RMSE, MAE, max, bias), the time until it converged and what the algorithm cost. **Copy table** copies it.
+3. The error against the swept parameter, one line per algorithm. The period is on a log axis.
+4. **Accuracy vs cost**: error against *Algo time cost* (operating time the algorithm takes from the battery). Bottom left is best: accurate and cheap.
+
+**Wrong initial SoC.** With an initial SoC error sweep, plot 4 shows the convergence time instead: the time after which |algorithm SoC − reference SoC| stays within 2 % until the end. *never* means it did not get there within the run.
+
+![Sweep: initial SoC error](docs/img/sweep_soc_error.png)
+
+**Aged battery.** The battery model uses Battery × Health, the algorithm Battery. The error grows with the run, as the algorithm counts charge against a capacity the battery no longer has.
+
+![Sweep: battery health](docs/img/sweep_health.png)
+
+On a **measured file** or a **device**, the battery is what it is: Health is not used, Battery is the capacity the algorithm is told, and the SoC error starts the algorithm away from the reference SoC of the file. Without a reference SoC in the file there are no errors, only the table. Platform is not used either, and plot 4 shows the number of executions instead of the time cost.
+
+An Initial SoC + error above 100 % (or below 0 %) is limited to 100 % (0 %). Start lower than 100 % to try positive errors; the Log Console says when a row is limited.
+
+---
+
 ## Comparing results
 
 ![Display settings](docs/img/display_settings.png)
@@ -139,7 +180,7 @@ The library algorithms (CC, K0, K2, Adaptive, ...) come as a prebuilt library (`
 
 ![Simulator Log](docs/img/simulator_log.png)
 
-1. *Comparison* puts all algorithms side by side. Every algorithm also has its own tab.
+1. *Comparison* puts all algorithms side by side, *Sweep* lists the runs with their parameters (see [Use case 5](#use-case-5-sweeps-and-analyses)). Every run also has its own tab.
 2. SoC, voltage, current, charge, timing and errors of the run.
 3. **Copy table** copies the table, ready to paste into a spreadsheet.
 

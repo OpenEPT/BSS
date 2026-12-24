@@ -75,8 +75,12 @@ bool MeasuredAlgoRunner::configure(const config_t &cfg, QString *error)
             destroyAll();
             return fail(QString("Unknown algorithm index %1").arg(id));
         }
-        a.state = a.desc->create(&params, cfg.initialSoc);
-        a.soc   = cfg.initialSoc;
+        openept_algo_params_t p = params;
+        if (k < cfg.capacitiesMah.size() && cfg.capacitiesMah[k] > 0.0) p.capacity_mAh = cfg.capacitiesMah[k];
+        a.initialSoc = std::clamp(cfg.initialSoc + (k < cfg.initialSocOffsets.size() ? cfg.initialSocOffsets[k] : 0.0),
+                                  0.0, 1.0);
+        a.state = a.desc->create(&p, a.initialSoc);
+        a.soc   = a.initialSoc;
         instances.append(a);
     }
     reset();
@@ -86,8 +90,8 @@ bool MeasuredAlgoRunner::configure(const config_t &cfg, QString *error)
 void MeasuredAlgoRunner::reset()
 {
     for (instance_t &a : instances) {
-        if (a.desc && a.state && a.desc->reset) a.desc->reset(a.state, config.initialSoc);
-        a.soc        = config.initialSoc;
+        if (a.desc && a.state && a.desc->reset) a.desc->reset(a.state, a.initialSoc);
+        a.soc        = a.initialSoc;
         a.periodSumI = 0.0;
         a.periodCnt  = 0;
         a.executions = 0;

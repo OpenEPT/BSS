@@ -53,6 +53,17 @@ public:
     void setPeriodMode  (algoPeriodMode_e mode, int fixedPeriod) { periodMode = mode; fixedPeriodSamples = fixedPeriod; }
     void setPlatform    (platformType_e platform) { platformCurrent->setPlatform(platform); }
     void setSelectedAlgo(algoId_t id)             { selectedAlgo = id; }
+    // Capacity of the simulated battery (model + reference SoC) and the one the
+    // algorithm is told (default: the same). Only the capacity changes: OCV and
+    // R/C still come from the parameter files.
+    void setBatteryCapacityMah(double mAh) {
+        batteryCapacityMah = mAh;
+        batteryModel.setCapacityMah(mAh);
+        systemSocReference.setCapacityMah(mAh);
+    }
+    void setAlgoCapacityMah(double mAh) { algoCapacityMah = mAh; }
+    // The algorithm starts at the battery SoC + offset [0..1] (wrong initial SoC)
+    void setAlgoSocOffset(double offset) { algoSocOffset = offset; }
 
     // ── Getters ──────────────────────────────────────────────────────────────
     float                         getTimeS()           const { return timeS; }
@@ -96,6 +107,11 @@ private:
 
     std::unique_ptr<QFile>       outputFile;
     std::unique_ptr<QTextStream> outputStream;   // null if the output file could not be opened
+
+    // ── Battery ──────────────────────────────────────────────────────────────
+    double batteryCapacityMah = BATTERY_CAPACITY_MAH;
+    double algoCapacityMah    = 0.0;   // <= 0: same as batteryCapacityMah
+    double algoSocOffset      = 0.0;   // [0..1] added to the initial SoC of the algorithm
 
     // ── State ────────────────────────────────────────────────────────────────
     algoId_t               selectedAlgo = 0;

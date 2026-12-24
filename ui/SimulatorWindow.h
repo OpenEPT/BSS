@@ -107,11 +107,14 @@ typedef struct algoTableRow_t {
     platformType_e   platform   = PLATFORM_ESP32;
     algoPeriodMode_e periodMode = ALGO_PERIOD_FROM_FILE;
     int              period     = 100;   // [samples], used only in ALGO_PERIOD_FIXED
-    int              batteryMah = 457;   // TODO: not used by the simulation yet (BUG-10)
+    int              batteryMah = 457;   // [mAh] nominal battery capacity, the algorithm is told this
+    int              socErrorPct = 0;    // [%] the algorithm starts at initial SoC + this (wrong initial SoC)
+    int              healthPct  = 100;   // [%] aged battery: real capacity = batteryMah * healthPct / 100
 } algoTableRow_t;
 
 /* One simulated algo (one row of the config table) in offline mode. */
 typedef struct algoTab_t {
+    algoTableRow_t           row;                        // config table row of this run
     algoId_t                 algo              = 0;
     platformType_e           platform          = PLATFORM_ESP32;
     QString                  algoName;
@@ -217,6 +220,7 @@ private:
     void finishMeasured();
     void writeMeasuredResults();
     QVector<resultSection_t> measuredResults(int algoIndex) const;
+    QWidget                 *createSweepTab(QWidget *parent) const;
     double measuredReferenceAt(double timeS) const;
 
     // ── Results ──────────────────────────────────────────────────────────────
@@ -311,6 +315,7 @@ private:
     // Everything the runner produced in this run
     QVector<double>          measT, measV, measI, measRef;
     QVector<QVector<double>> measSoc;
+    QList<algoTableRow_t>    measuredRows;   // config table rows of the measured run
     QVector<QVector<int>>    measLevel;
 };
 

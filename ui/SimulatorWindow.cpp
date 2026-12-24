@@ -47,7 +47,7 @@ constexpr int TOOL_BUTTON_SIZE     = 30;
 constexpr int TOOL_TEXT_BUTTON_WIDTH = 80;
 constexpr int LOG_DIALOG_WIDTH       = 1000;
 constexpr int CONFIG_DIALOG_WIDTH    = 1150;
-constexpr int CONFIG_DIALOG_HEIGHT   = 800;
+constexpr int CONFIG_DIALOG_HEIGHT   = 900;
 constexpr int CONFIG_CONTROLS_WIDTH  = 300;
 constexpr int DISPLAY_DIALOG_WIDTH   = 480;
 constexpr int DISPLAY_DIALOG_HEIGHT  = 380;
@@ -99,16 +99,37 @@ const periodModeChoice_t PERIOD_MODE_CHOICES[] = {
     { "Fixed",     ALGO_PERIOD_FIXED     },
 };
 
-const int BATTERY_CHOICES_MAH[] = { 457, 1000, 2000 };
-
 enum algoTableColumn_e {
     ALGO_TABLE_COL_ALGO = 0,
     ALGO_TABLE_COL_PLATFORM,
     ALGO_TABLE_COL_MODE,
     ALGO_TABLE_COL_PERIOD,
     ALGO_TABLE_COL_BATTERY,
+    ALGO_TABLE_COL_SOC_ERROR,
+    ALGO_TABLE_COL_HEALTH,
     ALGO_TABLE_COL_COUNT
 };
+
+/* Parameters a sweep can vary: one table row per value */
+enum sweepParam_e {
+    SWEEP_PERIOD = 0,
+    SWEEP_PLATFORM,
+    SWEEP_BATTERY,
+    SWEEP_SOC_ERROR,
+    SWEEP_HEALTH,
+    SWEEP_COUNT
+};
+struct sweepChoice_t { const char *label; const char *defaultValues; const char *hint; };
+const sweepChoice_t SWEEP_CHOICES[SWEEP_COUNT] = {
+    { "Period [samples]",      "1, 10, 100, 1000",       "Fixed period in samples of 10 ms" },
+    { "Platform",              "ESP32, NXP, STM32, NRF", "Platform names" },
+    { "Battery [mAh]",         "457, 1000, 2000",        "Nominal battery capacity" },
+    { "Initial SoC error [%]", "-20, -10, -5, 0",        "The algorithm starts at initial SoC + error (kept within 0..100 %)" },
+    { "Battery health [%]",    "100, 90, 80, 70",        "Real capacity = Battery x health, the algorithm assumes Battery" },
+};
+
+const int    DEFAULT_BATTERY_MAH       = 457;
+const double SOC_CONVERGENCE_BAND_PCT  = 2.0;   // [%] converged: |algo - reference| stays inside this band
 
 QString algoChoiceLabel(algoId_t algo)
 {
@@ -163,6 +184,53 @@ QString periodText(int samples)
 QString algoLabel(algoId_t algo, int periodSamples)
 {
     return algoDisplayName(algo) + " @ " + periodText(periodSamples);
+}
+
+/* Label of a config table row: "K0 @ 1 s" plus every parameter that is not the default,
+ * e.g. "K0 @ 1 s, 1000 mAh, SoC +10 %, health 80 %" */
+QString rowLabel(const algoTableRow_t &row)
+{
+    QStringList parts{ algoLabel(row.algo, effectivePeriodSamples(row)) };
+    if (row.batteryMah != DEFAULT_BATTERY_MAH) parts << QString("%1 mAh").arg(row.batteryMah);
+    if (row.socErrorPct != 0)  parts << QString("SoC %1%2 %").arg(row.socErrorPct > 0 ? "+" : "").arg(row.socErrorPct);
+    if (row.healthPct != 100)  parts << QString("health %1 %").arg(row.healthPct);
+    return parts.join(", ");
+}
+
+/* File name suffix with the same parameters: "_T100_C1000_S+10_H80" */
+QString rowFileSuffix(const algoTableRow_t &row)
+{
+    QString s;
+    if (row.periodMode == ALGO_PERIOD_FIXED)   s += QString("_T%1").arg(row.period);
+    if (row.batteryMah != DEFAULT_BATTERY_MAH) s += QString("_C%1").arg(row.batteryMah);
+    if (row.socErrorPct != 0) s += QString("_S%1%2").arg(row.socErrorPct > 0 ? "+" : "").arg(row.socErrorPct);
+    if (row.healthPct != 100) s += QString("_H%1").arg(row.healthPct);
+    return s;
+}
+
+/* 4.2 -> "4.2 s", 754 -> "12 min 34 s", 4000 -> "1 h 06 min" */
+QString shortDuration(double s)
+{
+    if (s < 60.0)   return QString("%1 s").arg(s, 0, 'f', 1);
+    const int t = static_cast<int>(std::lround(s));
+    if (t < 3600)   return QString("%1 min %2 s").arg(t / 60).arg(t % 60, 2, 10, QChar('0'));
+    return QString("%1 h %2 min").arg(t / 3600).arg((t % 3600) / 60, 2, 10, QChar('0'));
+}
+
+QString socErrorText(int pct) { return pct == 0 ? QString("0 %") : QString("%1%2 %").arg(pct > 0 ? "+" : "").arg(pct); }
+
+/* Time [s] from the start after which |algo - ref| stays inside the band until the end.
+ * -1: it never gets there (or the last sample is still outside). */
+double convergenceTimeS(const QVector<double> &t, const QVector<double> &algo, const QVector<double> &ref,
+                        double bandPct)
+{
+    const int n = std::min({ t.size(), algo.size(), ref.size() });
+    if (n == 0) return -1.0;
+    int lastOutside = -1;
+    for (int k = 0; k < n; k++)
+        if (std::fabs(algo[k] - ref[k]) > bandPct) lastOutside = k;
+    if (lastOutside == n - 1) return -1.0;
+    return t[lastOutside + 1] - t[0];
 }
 
 /* Algo name used in file names: letters and digits, every other run of
@@ -250,9 +318,12 @@ void appendAlgoTableRow(QTableWidget *table, const algoTableRow_t &row)
             ? QString("%1 (%2)").arg(periodText(row.period)).arg(row.period)
             : periodText(defaultPeriodSamples(row.algo)),
         batteryLabel(row.batteryMah),
+        socErrorText(row.socErrorPct),
+        QString("%1 %").arg(row.healthPct),
     };
     const QVariant cellData[ALGO_TABLE_COL_COUNT] = {
         (int)row.algo, (int)row.platform, (int)row.periodMode, row.period, row.batteryMah,
+        row.socErrorPct, row.healthPct,
     };
 
     int r = table->rowCount();
@@ -277,6 +348,8 @@ algoTableRow_t readAlgoTableRow(const QTableWidget *table, int r)
     row.periodMode = static_cast<algoPeriodMode_e>(data(ALGO_TABLE_COL_MODE));
     row.period     = data(ALGO_TABLE_COL_PERIOD);
     row.batteryMah = data(ALGO_TABLE_COL_BATTERY);
+    row.socErrorPct = data(ALGO_TABLE_COL_SOC_ERROR);
+    row.healthPct  = data(ALGO_TABLE_COL_HEALTH);
     return row;
 }
 
@@ -756,8 +829,13 @@ void SimulatorWnd::onConfigClicked()
     QComboBox   *platformCombo = new QComboBox();
     QComboBox   *modeCombo     = new QComboBox();
     QSpinBox    *periodSpin    = new QSpinBox();
-    QComboBox   *batteryCombo  = new QComboBox();
+    QSpinBox    *batterySpin   = new QSpinBox();
+    QSpinBox    *socErrorSpin  = new QSpinBox();
+    QSpinBox    *healthSpin    = new QSpinBox();
     QPushButton *addBtn        = new QPushButton("Add to list  →");
+    QComboBox   *sweepCombo    = new QComboBox();
+    QLineEdit   *sweepEdit     = new QLineEdit();
+    QPushButton *sweepBtn      = new QPushButton("Add sweep  →");
 
     for (algoId_t id = 0; id < AlgoRegistry::count(); id++)
         algoCombo->addItem(AlgoRegistry::name(id), (int)id);
@@ -765,8 +843,31 @@ void SimulatorWnd::onConfigClicked()
         platformCombo->addItem(platformName((platformType_e)p), p);
     for (const periodModeChoice_t &choice : PERIOD_MODE_CHOICES)
         modeCombo->addItem(choice.label, (int)choice.mode);
-    for (int capacityMah : BATTERY_CHOICES_MAH)
-        batteryCombo->addItem(batteryLabel(capacityMah), capacityMah);
+    for (int p = 0; p < SWEEP_COUNT; p++)
+        sweepCombo->addItem(SWEEP_CHOICES[p].label, p);
+
+    batterySpin->setRange(10, 100000);
+    batterySpin->setValue(DEFAULT_BATTERY_MAH);
+    batterySpin->setSuffix(" mAh");
+    batterySpin->setToolTip("Nominal battery capacity, the algorithm is told this capacity");
+    socErrorSpin->setRange(-100, 100);
+    socErrorSpin->setValue(0);
+    socErrorSpin->setSuffix(" %");
+    socErrorSpin->setToolTip("Wrong initial SoC: the algorithm starts at initial SoC + this error.\n"
+                             "The Simulator Log shows how long it takes to converge.");
+    healthSpin->setRange(10, 100);
+    healthSpin->setValue(100);
+    healthSpin->setSuffix(" %");
+    healthSpin->setToolTip("Aged battery: the real capacity is Battery x health,\n"
+                           "the algorithm still assumes the nominal Battery capacity.\n"
+                           "Simulated source only (a measured battery is what it is).");
+    sweepEdit->setText(SWEEP_CHOICES[0].defaultValues);
+    sweepEdit->setToolTip(SWEEP_CHOICES[0].hint);
+    sweepBtn->setToolTip("Add one row per value: the settings above, with the swept parameter changed");
+    connect(sweepCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [=](int p) {
+        sweepEdit->setText(SWEEP_CHOICES[p].defaultValues);
+        sweepEdit->setToolTip(SWEEP_CHOICES[p].hint);
+    });
 
     periodSpin->setRange(1, 100000);
     periodSpin->setValue(100);
@@ -786,8 +887,17 @@ void SimulatorWnd::onConfigClicked()
     controlsForm->addRow("Platform:",  platformCombo);
     controlsForm->addRow("Mode:",      modeCombo);
     controlsForm->addRow("Period:",    periodSpin);
-    controlsForm->addRow("Battery:",   batteryCombo);
+    controlsForm->addRow("Battery:",   batterySpin);
+    controlsForm->addRow("SoC error:", socErrorSpin);
+    controlsForm->addRow("Health:",    healthSpin);
     controlsForm->addRow("",           addBtn);
+    QFrame *sweepLine = new QFrame();
+    sweepLine->setFrameShape(QFrame::HLine);
+    sweepLine->setFrameShadow(QFrame::Sunken);
+    controlsForm->addRow(sweepLine);
+    controlsForm->addRow("Sweep:",     sweepCombo);
+    controlsForm->addRow("Values:",    sweepEdit);
+    controlsForm->addRow("",           sweepBtn);
 
     QWidget *controlsWidget = new QWidget();
     QVBoxLayout *controlsOuter = new QVBoxLayout(controlsWidget);
@@ -797,8 +907,9 @@ void SimulatorWnd::onConfigClicked()
     controlsWidget->setFixedWidth(CONFIG_CONTROLS_WIDTH);
 
     QTableWidget *algoTable = new QTableWidget(0, ALGO_TABLE_COL_COUNT);
-    algoTable->setHorizontalHeaderLabels({"Algorithm", "Platform", "Mode", "Period", "Battery"});
-    algoTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    algoTable->setHorizontalHeaderLabels({"Algorithm", "Platform", "Mode", "Period", "Battery", "SoC error", "Health"});
+    algoTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);   // no cut values
+    algoTable->horizontalHeader()->setStretchLastSection(true);
     algoTable->verticalHeader()->setVisible(true);
     algoTable->verticalHeader()->setDefaultAlignment(Qt::AlignCenter);
     algoTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -817,20 +928,69 @@ void SimulatorWnd::onConfigClicked()
     auto updateAlgoCount = [=]() {
         const int n = algoTable->rowCount();
         countLabel->setText(n == 0 ? "No algorithms - add at least one"
-                                   : QString("%1 algorithm%2 to simulate").arg(n).arg(n == 1 ? "" : "s"));
+                                   : QString("%1 run%2 to simulate").arg(n).arg(n == 1 ? "" : "s"));
         removeBtn->setEnabled(n > 0);
         clearBtn->setEnabled(n > 0);
     };
     updateAlgoCount();
 
-    connect(addBtn, &QPushButton::clicked, [=]() {
+    auto rowFromControls = [=]() {
         algoTableRow_t row;
-        row.algo       = static_cast<algoId_t>        (algoCombo->currentData().toInt());
-        row.platform   = static_cast<platformType_e>  (platformCombo->currentData().toInt());
-        row.periodMode = static_cast<algoPeriodMode_e>(modeCombo->currentData().toInt());
-        row.period     = periodSpin->value();
-        row.batteryMah = batteryCombo->currentData().toInt();
-        appendAlgoTableRow(algoTable, row);
+        row.algo        = static_cast<algoId_t>        (algoCombo->currentData().toInt());
+        row.platform    = static_cast<platformType_e>  (platformCombo->currentData().toInt());
+        row.periodMode  = static_cast<algoPeriodMode_e>(modeCombo->currentData().toInt());
+        row.period      = periodSpin->value();
+        row.batteryMah  = batterySpin->value();
+        row.socErrorPct = socErrorSpin->value();
+        row.healthPct   = healthSpin->value();
+        return row;
+    };
+
+    connect(addBtn, &QPushButton::clicked, [=]() {
+        appendAlgoTableRow(algoTable, rowFromControls());
+        updateAlgoCount();
+    });
+
+    QDialog *dialogPtr = dialog.get();
+    connect(sweepBtn, &QPushButton::clicked, [=]() {
+        const int param = sweepCombo->currentData().toInt();
+        const QStringList values = sweepEdit->text().split(QRegularExpression("[,;\\s]+"), Qt::SkipEmptyParts);
+        QList<algoTableRow_t> newRows;
+        QStringList bad;
+        for (const QString &v : values) {
+            algoTableRow_t row = rowFromControls();
+            bool ok = true;
+            if (param == SWEEP_PLATFORM) {
+                ok = false;
+                for (int p = 0; p < PLATFORM_COUNT; p++)
+                    if (QString(platformName((platformType_e)p)).compare(v, Qt::CaseInsensitive) == 0) {
+                        row.platform = (platformType_e)p;
+                        ok = true;
+                    }
+            } else {
+                const int n = v.toInt(&ok);
+                switch (param) {
+                case SWEEP_PERIOD:    ok = ok && n >= 1 && n <= 100000; row.periodMode = ALGO_PERIOD_FIXED; row.period = n; break;
+                case SWEEP_BATTERY:   ok = ok && n >= 10 && n <= 100000; row.batteryMah = n;  break;
+                case SWEEP_SOC_ERROR: ok = ok && n >= -100 && n <= 100;  row.socErrorPct = n; break;
+                case SWEEP_HEALTH:    ok = ok && n >= 10 && n <= 100;    row.healthPct = n;   break;
+                }
+            }
+            if (ok) newRows << row; else bad << v;
+        }
+        if (!bad.isEmpty() || newRows.isEmpty()) {
+            QMessageBox::warning(dialogPtr, "Sweep",
+                QString("Values not understood: %1\n\n%2, separated by commas.")
+                    .arg(bad.isEmpty() ? QString("(none)") : bad.join(", "), SWEEP_CHOICES[param].hint));
+            return;
+        }
+        if (algoTable->rowCount() + newRows.size() > 40 &&
+            QMessageBox::question(dialogPtr, "Sweep",
+                QString("The list will have %1 runs. Each run simulates the whole data set, "
+                        "so this can take a while. Continue?").arg(algoTable->rowCount() + newRows.size()))
+                != QMessageBox::Yes)
+            return;
+        for (const algoTableRow_t &row : newRows) appendAlgoTableRow(algoTable, row);
         updateAlgoCount();
     });
 
@@ -938,6 +1098,14 @@ void SimulatorWnd::onConfigClicked()
     }
 
     savedAlgoTableRows = rows;
+    for (const algoTableRow_t &row : rows) {
+        const double startPct = (measured ? 100.0 : initialSoC * 100.0) + row.socErrorPct;
+        if (!measured && (startPct > 100.0 || startPct < 0.0)) {
+            qDebug().noquote() << QString("%1: initial SoC %2 % + error %3 % is outside 0..100 %, the algorithm starts at %4 %")
+                                      .arg(rowLabel(row)).arg(initialSoC * 100.0).arg(row.socErrorPct)
+                                      .arg(std::clamp(startPct, 0.0, 100.0));
+        }
+    }
 
     clearAlgoTabs();
     stopMeasured();
@@ -980,9 +1148,10 @@ void SimulatorWnd::onConfigClicked()
     // Online: all step together on the timer. Offline: each runs in its own thread.
     for (const algoTableRow_t &row : rows) {
         algoTab_t tab;
+        tab.row          = row;
         tab.algo         = row.algo;
         tab.platform     = row.platform;
-        tab.algoName     = algoLabel(row.algo, effectivePeriodSamples(row));
+        tab.algoName     = rowLabel(row);
         tab.platformName = platformName(row.platform);
         tab.container    = new SimulatorContainer(row.algo, row.platform, this);
 
@@ -1142,6 +1311,10 @@ void SimulatorWnd::configureContainer(SimulatorContainer *container, const algoT
     container->setSelectedAlgo(row.algo);
     container->setPeriodMode(row.periodMode, row.period);
     container->setPlatform(row.platform);
+    // Aged battery: the model has the real capacity, the algorithm assumes the nominal one
+    container->setBatteryCapacityMah(row.batteryMah * row.healthPct / 100.0);
+    container->setAlgoCapacityMah(row.batteryMah);
+    container->setAlgoSocOffset(row.socErrorPct / 100.0);
     container->setOfflineMode(offline);
 }
 
@@ -1397,8 +1570,13 @@ void SimulatorWnd::onLogInfoClicked()
             if (!copySource) copySource = table;
             tabWidget->addTab(table, columns[i]);
         }
+        // Sweep: runs side by side with the swept parameters, plus plots
+        if (columns.size() > 1)
+            tabWidget->insertTab(1, createSweepTab(tabWidget), "Sweep");
         connect(tabWidget, &QTabWidget::currentChanged, dialog.get(), [&copySource, tabWidget](int) {
-            copySource = qobject_cast<QTableWidget *>(tabWidget->currentWidget());
+            QWidget *w = tabWidget->currentWidget();
+            copySource = qobject_cast<QTableWidget *>(w);
+            if (!copySource && w) copySource = w->findChild<QTableWidget *>();
         });
         layout->addWidget(tabWidget);
     }
@@ -1429,6 +1607,275 @@ void SimulatorWnd::onLogInfoClicked()
     layout->addWidget(buttons);
 
     dialog->exec();
+}
+
+/* Sweep tab of the Simulator Log: one table row per run with its parameters and
+ * results, a plot of the error against the swept parameter and, depending on the
+ * sweep, the convergence time (initial SoC error) or accuracy vs cost. */
+QWidget *SimulatorWnd::createSweepTab(QWidget *parent) const
+{
+    struct sweepRun_t {
+        algoTableRow_t row;
+        QString        label;
+        QString        platform;
+        double rmse = 0.0, mae = 0.0, maxErr = 0.0, bias = 0.0;
+        double cost = 0.0;        // simulated: algo time cost [s], measured: executions
+        double chargeAlgo = -1.0; // [mAh], simulated only
+        double convS = -1.0;      // [s], -1: not converged
+        bool   haveError = true;
+    };
+    const bool measured = dataSource != DATA_SOURCE_SIMULATED;
+    QVector<sweepRun_t> runs;
+
+    if (measured) {
+        const bool haveRef = !measRef.isEmpty();
+        for (int a = 0; a < measSoc.size() && a < measuredRows.size(); a++) {
+            sweepRun_t r;
+            r.row       = measuredRows[a];
+            r.row.healthPct = 100;   // not used on measured data
+            r.label     = measuredLabels.value(a);
+            r.platform  = "-";
+            r.cost      = measuredRunner->executions(a);
+            r.haveError = haveRef && measRef.size() == measSoc[a].size();
+            if (r.haveError) {
+                for (int k = 0; k < measRef.size(); k++) {
+                    const double e = measSoc[a][k] - measRef[k];
+                    r.rmse += e * e; r.mae += std::fabs(e); r.bias += e;
+                    r.maxErr = std::max(r.maxErr, std::fabs(e));
+                }
+                r.rmse = std::sqrt(r.rmse / measRef.size());
+                r.mae /= measRef.size();
+                r.bias /= measRef.size();
+                r.convS = convergenceTimeS(measT, measSoc[a], measRef, SOC_CONVERGENCE_BAND_PCT);
+            }
+            runs << r;
+        }
+    } else {
+        for (const algoTab_t &tab : algoTabs) {
+            sweepRun_t r;
+            r.row      = tab.row;
+            r.label    = tab.algoName;
+            r.platform = tab.platformName;
+            r.rmse     = tab.analysis.rmse;
+            r.mae      = tab.analysis.mae;
+            r.maxErr   = tab.analysis.maxErr;
+            r.bias     = tab.analysis.bias;
+            r.convS    = convergenceTimeS(tab.samples.time, tab.samples.soc.algo, tab.samples.soc.battery,
+                                          SOC_CONVERGENCE_BAND_PCT);
+            // Algo time cost as in the results table: operating time lost to the algorithm
+            // (maximal - system operating time = charge algo / avg system current)
+            const simulationStepValues_t &last = tab.container->getStepValues();
+            const double avgSysCurrMa = tab.avgSystemCurrent * 1000.0;
+            r.chargeAlgo = last.charge.algo;
+            r.cost = avgSysCurrMa > 0.0 ? last.charge.algo / avgSysCurrMa * 3600.0 : 0.0;
+            runs << r;
+        }
+    }
+
+    // Which parameters differ between the runs
+    auto paramValue = [](const sweepRun_t &r, int p) -> double {
+        switch (p) {
+        case SWEEP_PERIOD:    return effectivePeriodSamples(r.row);
+        case SWEEP_PLATFORM:  return r.row.platform;
+        case SWEEP_BATTERY:   return r.row.batteryMah;
+        case SWEEP_SOC_ERROR: return r.row.socErrorPct;
+        case SWEEP_HEALTH:    return r.row.healthPct;
+        }
+        return 0.0;
+    };
+    // Swept: two runs of the same algorithm with different values (the default
+    // periods of different algorithms do not count as a period sweep)
+    QList<int> varying;
+    for (int p = 0; p < SWEEP_COUNT; p++) {
+        if (measured && (p == SWEEP_PLATFORM || p == SWEEP_HEALTH)) continue;
+        bool differs = false;
+        for (int i = 0; i < runs.size() && !differs; i++)
+            for (int j = i + 1; j < runs.size() && !differs; j++)
+                differs = runs[i].row.algo == runs[j].row.algo && paramValue(runs[i], p) != paramValue(runs[j], p);
+        if (differs) varying << p;
+    }
+    // Plot against the first numeric parameter that changes, platform only if nothing else does
+    int xParam = -1;
+    for (int p : varying) if (p != SWEEP_PLATFORM) { xParam = p; break; }
+    if (xParam < 0 && varying.contains(SWEEP_PLATFORM)) xParam = SWEEP_PLATFORM;
+
+    const QLocale numLocale(QLocale::English);
+    auto num = [&](double v, int d) { return numLocale.toString(v, 'f', d); };
+
+    // ── Table ────────────────────────────────────────────────────────────────
+    QStringList header{ "Run", "Algorithm", "Platform", "Period", "Battery", "SoC error", "Health",
+                        "RMSE [%]", "MAE [%]", "Max error [%]", "Bias [%]",
+                        QString("Converged (±%1 %)").arg(SOC_CONVERGENCE_BAND_PCT) };
+    header << (measured ? "Executions" : "Charge algo [mAh]");
+    if (!measured) header << "Algo time cost [s]";
+
+    QTableWidget *table = new QTableWidget(runs.size(), header.size());
+    table->setHorizontalHeaderLabels(header);
+    table->verticalHeader()->setVisible(false);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionMode(QAbstractItemView::ContiguousSelection);
+    table->setAlternatingRowColors(true);
+    table->setShowGrid(false);
+    table->setWordWrap(false);
+    table->setSortingEnabled(false);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setStretchLastSection(false);
+    QFont valueFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    valueFont.setPointSize(RESULTS_FONT_SIZE);
+
+    for (int i = 0; i < runs.size(); i++) {
+        const sweepRun_t &r = runs[i];
+        QStringList cells{ QString::number(i + 1), algoDisplayName(r.row.algo), r.platform,
+                           periodText(effectivePeriodSamples(r.row)), batteryLabel(r.row.batteryMah),
+                           socErrorText(r.row.socErrorPct), measured ? QString("-") : QString("%1 %").arg(r.row.healthPct) };
+        if (r.haveError)
+            cells << num(r.rmse, 3) << num(r.mae, 3) << num(r.maxErr, 3) << num(r.bias, 3)
+                  << (r.convS < 0.0 ? QString("never") : shortDuration(r.convS));
+        else
+            cells << "-" << "-" << "-" << "-" << "-";
+        if (measured) cells << numLocale.toString(static_cast<qlonglong>(r.cost));
+        else          cells << num(r.chargeAlgo, 6) << num(r.cost, 3);
+        for (int c = 0; c < cells.size(); c++) {
+            QTableWidgetItem *item = new QTableWidgetItem(cells[c]);
+            item->setTextAlignment(c <= 2 ? int(Qt::AlignLeft | Qt::AlignVCenter) : int(Qt::AlignRight | Qt::AlignVCenter));
+            if (c >= 7) item->setFont(valueFont);
+            if (c == 7) item->setBackground(QColor("#fff4d6"));
+            table->setItem(i, c, item);
+        }
+    }
+
+    // ── Plots ────────────────────────────────────────────────────────────────
+    const QString xName = xParam >= 0 ? QString(SWEEP_CHOICES[xParam].label) : QString("Run");
+    auto xOf = [&](const sweepRun_t &r, int index) { return xParam >= 0 ? paramValue(r, xParam) : index + 1.0; };
+
+    // One line per group of runs that differ only in the plotted parameter
+    auto groupKey = [&](const sweepRun_t &r) {
+        algoTableRow_t key = r.row;
+        switch (xParam) {
+        case SWEEP_PERIOD:    key.periodMode = ALGO_PERIOD_FIXED; key.period = 0; break;
+        case SWEEP_PLATFORM:  key.platform = PLATFORM_ESP32; break;
+        case SWEEP_BATTERY:   key.batteryMah = DEFAULT_BATTERY_MAH; break;
+        case SWEEP_SOC_ERROR: key.socErrorPct = 0; break;
+        case SWEEP_HEALTH:    key.healthPct = 100; break;
+        default: return QString("All runs");
+        }
+        QString name = algoDisplayName(key.algo);
+        if (xParam != SWEEP_PERIOD) name = algoLabel(key.algo, effectivePeriodSamples(key));
+        if (!measured && xParam != SWEEP_PLATFORM && varying.contains(SWEEP_PLATFORM))
+            name += QString(" [%1]").arg(platformName(key.platform));
+        if (xParam != SWEEP_BATTERY && key.batteryMah != DEFAULT_BATTERY_MAH) name += QString(", %1 mAh").arg(key.batteryMah);
+        if (xParam != SWEEP_SOC_ERROR && key.socErrorPct != 0) name += ", SoC " + socErrorText(key.socErrorPct);
+        if (xParam != SWEEP_HEALTH && key.healthPct != 100 && !measured) name += QString(", health %1 %").arg(key.healthPct);
+        return name;
+    };
+    QStringList groups;
+    for (const sweepRun_t &r : runs) if (!groups.contains(groupKey(r))) groups << groupKey(r);
+
+    auto makePlot = [&](const QString &title, const QString &xLabel, const QString &yLabel, bool lines,
+                        std::function<bool(const sweepRun_t &)> use,
+                        std::function<double(const sweepRun_t &, int)> x,
+                        std::function<double(const sweepRun_t &)> y) {
+        SimPlot *plot = new SimPlot(300, 220, false, nullptr, true);
+        plot->setTitle(title);
+        plot->setXLabel(xLabel);
+        plot->setYLabel(yLabel);
+        for (int g = 0; g < groups.size(); g++) {
+            QVector<QPair<double, double>> pts;
+            for (int i = 0; i < runs.size(); i++)
+                if (groupKey(runs[i]) == groups[g] && use(runs[i])) pts << qMakePair(x(runs[i], i), y(runs[i]));
+            std::sort(pts.begin(), pts.end());
+            QVector<double> xs, ys;
+            for (const auto &p : pts) { xs << p.first; ys << p.second; }
+            const QColor color = COMPARE_COLORS[g % COMPARE_COLORS.size()];
+            if (g == 0) plot->setGraphLineStyle(0, Qt::SolidLine, color, groups[g]);
+            else        plot->addLineGraph(color, groups[g]);
+            QCPGraph *graph = plot->getGraph(g);
+            graph->setLineStyle(lines ? QCPGraph::lsLine : QCPGraph::lsNone);
+            graph->setScatterStyle(QCPScatterStyle(QCPScatterStyle::ssDisc, color, color, 8));
+            plot->setGraphLineWidth(g, PLOT_LINE_WIDTH);
+            plot->setGraphDataOnly(g, ys, xs);
+        }
+        // Platform on the x axis: names instead of numbers
+        if (plot->graphCount() > 0 && (xParam == SWEEP_PLATFORM || xParam < 0) && xLabel == xName) {
+            QSharedPointer<QCPAxisTickerText> ticker(new QCPAxisTickerText);
+            if (xParam == SWEEP_PLATFORM)
+                for (int p = 0; p < PLATFORM_COUNT; p++) ticker->addTick(p, platformName((platformType_e)p));
+            else
+                for (int i = 0; i < runs.size(); i++) ticker->addTick(i + 1, QString::number(i + 1));
+            plot->getGraph(0)->keyAxis()->setTicker(ticker);
+        }
+        plot->enableLegend(groups.size() > 1);
+        QCPAxis *xa = plot->getGraph(0)->keyAxis();
+        QCPAxis *ya = plot->getGraph(0)->valueAxis();
+        // Period: 1 ... 10000 samples, a log axis keeps the short periods apart
+        const bool logX = xParam == SWEEP_PERIOD && xLabel == xName;
+        if (logX) {
+            xa->setScaleType(QCPAxis::stLogarithmic);
+            xa->setTicker(QSharedPointer<QCPAxisTickerLog>(new QCPAxisTickerLog));
+        }
+        plot->replotOnly();
+        // Some room around the points
+        double xMin = 0, xMax = 0, yMax = 0; bool any = false;
+        for (int g = 0; g < plot->graphCount(); g++)
+            for (auto it = plot->getGraph(g)->data()->constBegin(); it != plot->getGraph(g)->data()->constEnd(); ++it) {
+                if (!any) { xMin = xMax = it->key; any = true; }
+                xMin = std::min(xMin, it->key); xMax = std::max(xMax, it->key); yMax = std::max(yMax, it->value);
+            }
+        if (any) {
+            if (logX) xa->setRange(xMin / 2.0, xMax * 2.0);
+            else {
+                const double dx = xMax > xMin ? (xMax - xMin) * 0.08 : std::max(std::fabs(xMax) * 0.2, 0.5);
+                xa->setRange(xMin - dx, xMax + dx);
+            }
+            ya->setRange(0.0, yMax > 0.0 ? yMax * 1.15 : 1.0);
+        }
+        xa->parentPlot()->replot();
+        return plot;
+    };
+
+    QWidget *w = new QWidget(parent);
+    QVBoxLayout *layout = new QVBoxLayout(w);
+    layout->setContentsMargins(0, 6, 0, 0);
+
+    const bool anyError = std::any_of(runs.begin(), runs.end(), [](const sweepRun_t &r) { return r.haveError; });
+    QString info = varying.isEmpty() ? QString("The runs have the same parameters, plotted by run number.")
+                                     : QString("Swept: ");
+    if (!varying.isEmpty()) {
+        QStringList names;
+        for (int p : varying) names << SWEEP_CHOICES[p].label;
+        info += names.join(", ") + QString(". Plots against %1.").arg(xName);
+    }
+    info += QString(" Converged: time after which |algo - reference SoC| stays within %1 %.")
+                .arg(SOC_CONVERGENCE_BAND_PCT);
+    if (!anyError) info += " No reference SoC in the data, so no errors.";
+    QLabel *infoLabel = new QLabel(info);
+    infoLabel->setWordWrap(true);
+    layout->addWidget(infoLabel);
+
+    QSplitter *splitter = new QSplitter(Qt::Vertical);
+    splitter->addWidget(table);
+    if (anyError) {
+        QWidget *plots = new QWidget();
+        QHBoxLayout *plotsLayout = new QHBoxLayout(plots);
+        plotsLayout->setContentsMargins(0, 0, 0, 0);
+        auto withError = [](const sweepRun_t &r) { return r.haveError; };
+        plotsLayout->addWidget(makePlot("RMSE vs " + xName, xName, "RMSE [%]", true, withError, xOf,
+                                        [](const sweepRun_t &r) { return r.rmse; }));
+        if (xParam == SWEEP_SOC_ERROR)
+            plotsLayout->addWidget(makePlot("Convergence time vs " + xName, xName, "Time to converge [s]", true,
+                                            [](const sweepRun_t &r) { return r.haveError && r.convS >= 0.0; }, xOf,
+                                            [](const sweepRun_t &r) { return r.convS; }));
+        else
+            plotsLayout->addWidget(makePlot(measured ? "Accuracy vs executions" : "Accuracy vs cost",
+                                            measured ? "Executions" : "Algo time cost [s]", "RMSE [%]", false,
+                                            withError, [](const sweepRun_t &r, int) { return r.cost; },
+                                            [](const sweepRun_t &r) { return r.rmse; }));
+        splitter->addWidget(plots);
+        splitter->setStretchFactor(0, 1);
+        splitter->setStretchFactor(1, 2);
+    }
+    layout->addWidget(splitter, 1);
+    return w;
 }
 
 QVector<resultSection_t> SimulatorWnd::computeResults(const algoTab_t &tab) const
@@ -1841,8 +2288,8 @@ void SimulatorWnd::startOfflineSimulation()
                 << "  flags: " << algoFlagsPath(tab.algo, currentPath) << "\n";
     }
     for (algoTab_t &tab : algoTabs) {
-        // <ALGO>_<PLATFORM>.csv, _2, _3 ... when the same pair is in the table twice
-        const QString base = algoFileTag(tab.algo) + "_" + tab.platformName;
+        // <ALGO>_<PLATFORM><parameters>.csv, _2, _3 ... when the same row is in the table twice
+        const QString base = algoFileTag(tab.algo) + "_" + tab.platformName + rowFileSuffix(tab.row);
         QString name = base;
         for (int n = 2; usedNames.contains(name); n++) name = QString("%1_%2").arg(base).arg(n);
         usedNames << name;
@@ -1855,7 +2302,7 @@ void SimulatorWnd::startOfflineSimulation()
         algoTabs[i].avgBatteryCurrent = 0.0;
         algoTabs[i].avgSystemCurrent  = 0.0;
         algoTabs[i].samples           = simulatorSamples_t{};
-        // BUG-9: algoTabs[i].analysis is not reset, the error sums keep growing on every run
+        algoTabs[i].analysis          = postSimulationAnalysis_t{};
 
         (void)QtConcurrent::run([this, i, tabCount, finishedCount]() {
             SimulatorContainer       *container = algoTabs[i].container;
@@ -1989,9 +2436,12 @@ bool SimulatorWnd::configureMeasured(const QList<algoTableRow_t> &rows)
 
     MeasuredAlgoRunner::config_t cfg;
     for (const algoTableRow_t &row : rows) {
-        cfg.algos      << row.algo;
-        cfg.periodBins << measuredPeriodBins(row);
+        cfg.algos             << row.algo;
+        cfg.periodBins        << measuredPeriodBins(row);
+        cfg.capacitiesMah     << row.batteryMah;   // health: the measured battery is what it is
+        cfg.initialSocOffsets << row.socErrorPct / 100.0;
     }
+    measuredRows = rows;
     cfg.parametersCsv = parametersPath;
     cfg.ocvPolyCsv    = ocvPolyPath;
     cfg.capacityMah   = BATTERY_CAPACITY_MAH;
@@ -2010,8 +2460,14 @@ bool SimulatorWnd::configureMeasured(const QList<algoTableRow_t> &rows)
                                   .arg(AlgoRegistry::name(cfg.algos[i])).arg(cfg.periodBins[i])
                                   .arg(cfg.periodBins[i] * cfg.binMs);
     measuredLabels.clear();
-    for (int i = 0; i < cfg.algos.size(); i++)
-        measuredLabels << algoLabel(cfg.algos[i], cfg.periodBins[i]);
+    bool healthIgnored = false;
+    for (algoTableRow_t row : rows) {
+        healthIgnored |= row.healthPct != 100;
+        row.healthPct = 100;   // not used on measured data
+        measuredLabels << rowLabel(row);
+    }
+    if (healthIgnored)
+        qDebug().noquote() << "Battery health is not used on measured data (the measured battery is what it is)";
     setupMeasuredGraphs();
     return true;
 }

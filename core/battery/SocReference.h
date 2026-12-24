@@ -11,6 +11,7 @@ class SocReference
 public:
     void   set(double soc) { this->soc = soc; }
     double get() const     { return soc; }
+    void   setCapacityMah(double mAh) { capacityAs = static_cast<float>(mAh) * MAH_TO_AS_F; }   // float product as the default
 
     // Integrates current [A] over Ts [s] and returns the new SoC [0..1]
     double integrate(double currentA, double Ts);

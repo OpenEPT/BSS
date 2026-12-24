@@ -1,4 +1,5 @@
 #include "core/SimulatorContainer.h"
+#include <algorithm>
 
 #include <QFileInfo>
 #include <QDebug>
@@ -147,7 +148,7 @@ bool SimulatorContainer::loadFiles()
     const QVector<double>       &poly = input.getOcvPolynomial();
     const algoBatteryColumns_t  &rc   = input.getAlgoBatteryColumns();
     openept_algo_params_t algoParams{};
-    algoParams.capacity_mAh = BATTERY_CAPACITY_MAH;
+    algoParams.capacity_mAh = algoCapacityMah > 0.0 ? algoCapacityMah : batteryCapacityMah;
     if (ALGO_PARAMS_FROM_INPUT_FILES) {
         algoParams.ocv_poly       = poly.constData();
         algoParams.ocv_poly_n     = static_cast<uint32_t>(poly.size());
@@ -237,7 +238,7 @@ void SimulatorContainer::reset(double initialSoc)
     voltageEstimator->init(&batteryModel);
     systemSocReference.set(initialSoc);
     batteryModel.reset(initialSoc);
-    algo->reset(initialSoc);
+    algo->reset(static_cast<float>(std::clamp(initialSoc + algoSocOffset, 0.0, 1.0)));
     timeTable->reset(AlgoRegistry::name(selectedAlgo));
 }
 

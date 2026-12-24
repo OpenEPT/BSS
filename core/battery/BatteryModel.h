@@ -15,6 +15,7 @@ class BatteryModel
 public:
     void init(const SimulatorInput &input);
     void reset(double initialSoc);
+    void setCapacityMah(double mAh) { socReference.setCapacityMah(mAh); }
 
     // Integrates the battery current and returns the RC parameters for the new SoC
     batteryParameters_t stepAndGetParams(float currentA, float Ts);
