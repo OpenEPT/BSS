@@ -49,6 +49,7 @@ constexpr int LOG_DIALOG_WIDTH       = 1000;
 constexpr int CONFIG_DIALOG_WIDTH    = 1150;
 constexpr int CONFIG_DIALOG_HEIGHT   = 900;
 constexpr int CONFIG_CONTROLS_WIDTH  = 300;
+constexpr int CONFIG_TABLE_MIN_HEIGHT = 160;
 constexpr int DISPLAY_DIALOG_WIDTH   = 480;
 constexpr int DISPLAY_DIALOG_HEIGHT  = 380;
 constexpr int LOG_DIALOG_HEIGHT      = 850;
@@ -184,6 +185,20 @@ QString periodText(int samples)
 QString algoLabel(algoId_t algo, int periodSamples)
 {
     return algoDisplayName(algo) + " @ " + periodText(periodSamples);
+}
+
+/* Size of a dialog: the wanted size, but at most 90 % of the screen the parent is
+ * on (the rest scrolls inside the dialog), centered on that screen. */
+void fitDialogToScreen(QDialog *dialog, QWidget *parent, QSize wanted)
+{
+    QScreen *screen = parent && parent->window()->windowHandle() ? parent->window()->windowHandle()->screen()
+                                                                 : QGuiApplication::primaryScreen();
+    if (!screen) { dialog->resize(wanted); return; }
+    const QRect avail = screen->availableGeometry();
+    const QSize size(std::min(wanted.width(),  avail.width()  * 9 / 10),
+                     std::min(wanted.height(), avail.height() * 9 / 10));
+    dialog->resize(size);
+    dialog->move(avail.center() - QPoint(size.width() / 2, size.height() / 2));
 }
 
 /* Label of a config table row: "K0 @ 1 s" plus every parameter that is not the default,
@@ -629,7 +644,6 @@ void SimulatorWnd::onConfigClicked()
 {
     std::unique_ptr<QDialog> dialog(new QDialog(this));
     dialog->setWindowTitle("Config");
-    dialog->resize(CONFIG_DIALOG_WIDTH, CONFIG_DIALOG_HEIGHT);
     dialog->setSizeGripEnabled(true);
     dialog->setStyleSheet(DIALOG_STYLE);
 
@@ -1029,25 +1043,49 @@ void SimulatorWnd::onConfigClicked()
 
     // ── Main layout ──────────────────────────────────────────────────────────
     //   Simulation | Plots
-    //   Input Files
+    //              | Input Files
     //   Algorithms
     QHBoxLayout *topLayout = new QHBoxLayout();
     topLayout->setSpacing(12);
-    topLayout->addWidget(simulationGroup, 3);
-    topLayout->addWidget(plotsGroup,      2);
+    // Plots and Input Files share the right column, so the Algorithms get the height
+    QVBoxLayout *rightColumn = new QVBoxLayout();
+    rightColumn->setSpacing(12);
+    plotsGroup->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    rightColumn->addWidget(plotsGroup);
+    rightColumn->addWidget(inputFilesGroup);
+    rightColumn->addStretch();
+    topLayout->addWidget(simulationGroup, 2);
+    topLayout->addLayout(rightColumn,     3);
 
     QDialogButtonBox *okCancel = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     okCancel->button(QDialogButtonBox::Ok)->setText("Apply");
     connect(okCancel, &QDialogButtonBox::accepted, dialog.get(), &QDialog::accept);
     connect(okCancel, &QDialogButtonBox::rejected, dialog.get(), &QDialog::reject);
 
+    // Everything but Apply/Cancel scrolls, so the dialog fits any screen
+    QWidget     *content       = new QWidget();
+    QVBoxLayout *contentLayout = new QVBoxLayout(content);
+    contentLayout->setSpacing(12);
+    contentLayout->setContentsMargins(14, 10, 14, 4);
+    contentLayout->addLayout(topLayout);
+    contentLayout->addWidget(algoConfigGroup, 1);
+    algoTable->setMinimumHeight(CONFIG_TABLE_MIN_HEIGHT);
+
+    QScrollArea *scroll = new QScrollArea();
+    scroll->setWidget(content);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    content->setAutoFillBackground(false);
+    scroll->viewport()->setAutoFillBackground(false);
+
     QVBoxLayout *mainLayout = new QVBoxLayout(dialog.get());
-    mainLayout->setSpacing(12);
-    mainLayout->setContentsMargins(14, 10, 14, 12);
-    mainLayout->addLayout(topLayout);
-    mainLayout->addWidget(inputFilesGroup);
-    mainLayout->addWidget(algoConfigGroup, 1);
+    mainLayout->setSpacing(8);
+    mainLayout->setContentsMargins(0, 0, 0, 12);
+    okCancel->setContentsMargins(14, 0, 14, 0);
+    mainLayout->addWidget(scroll, 1);
     mainLayout->addWidget(okCancel);
+
+    fitDialogToScreen(dialog.get(), this, QSize(CONFIG_DIALOG_WIDTH, CONFIG_DIALOG_HEIGHT));
 
     if (dialog->exec() != QDialog::Accepted) return;
 
@@ -1534,7 +1572,7 @@ void SimulatorWnd::onLogInfoClicked()
 {
     std::unique_ptr<QDialog> dialog(new QDialog(this));
     dialog->setWindowTitle("Simulator Log");
-    dialog->resize(LOG_DIALOG_WIDTH, LOG_DIALOG_HEIGHT);
+    fitDialogToScreen(dialog.get(), this, QSize(LOG_DIALOG_WIDTH, LOG_DIALOG_HEIGHT));
     dialog->setSizeGripEnabled(true);
 
     QVBoxLayout *layout = new QVBoxLayout(dialog.get());

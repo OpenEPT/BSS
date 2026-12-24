@@ -43,6 +43,8 @@ Opening the simulator: in the OpenEPT GUI use **Simulator > Battery simulator...
 
 ![Config window](docs/img/config_simulated.png)
 
+The window opens at most as large as the screen; on a small screen the content scrolls and **Apply** stays at the bottom.
+
 | # | Part | What it does |
 |---|------|--------------|
 | 1 | **Analysis** | *Online*: all algorithms run step by step and the plots grow while you watch (speed with button 2). *Offline*: every algorithm runs in its own thread as fast as possible; the results are drawn at the end. Used only by the simulated source. |
